@@ -1,0 +1,122 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ACMI Viewer</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cpath d='M16 3 L27 27 L16 21 L5 27 Z' fill='%235ab4ff'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="./src/style.css">
+<script type="importmap">
+{ "imports": { "three": "./vendor/three.module.js" } }
+</script>
+</head>
+<body>
+
+<canvas id="view"></canvas>
+<div id="labels"></div>
+<div id="hoverTip" class="hover-tip" hidden>
+  <div class="nm"></div>
+  <div class="sub"></div>
+  <div class="num"></div>
+</div>
+
+<header id="topbar">
+  <div class="brand">ACMI<span>viewer</span></div>
+  <div id="title" class="title"></div>
+  <div class="spacer"></div>
+  <div id="stats" class="stats"></div>
+  <button id="btnOpen" class="btn">Open…</button>
+</header>
+
+<aside id="left" class="panel">
+  <div class="panel-head"><span>Objects</span><span id="objCount" class="pill">0</span></div>
+  <div class="filters">
+    <input id="objSearch" type="search" placeholder="Search pilot, unit, group…" autocomplete="off">
+    <div class="row">
+      <select id="objGroup">
+        <option value="air" selected>Air</option>
+        <option value="surface">Surface</option>
+        <option value="weapons">Weapons</option>
+        <option value="all">All</option>
+      </select>
+      <label class="chk"><input id="objActive" type="checkbox" checked><span>Present now</span></label>
+    </div>
+  </div>
+  <div id="objList" class="obj-list"></div>
+  <div class="panel-head">Layers</div>
+  <div id="layers" class="layers"></div>
+</aside>
+
+<aside id="right" class="panel">
+  <div class="panel-head">Inspector</div>
+  <div id="inspector" class="inspector empty"></div>
+  <div class="panel-head">View</div>
+  <div class="viewopts">
+    <label class="chk"><input id="optFollow" type="checkbox"><span>Follow selection <kbd>F</kbd></span></label>
+    <label class="chk"><input id="optLabels" type="checkbox" checked><span>Labels <kbd>L</kbd></span></label>
+    <label class="chk"><input id="optGrid" type="checkbox" checked><span>Grid <kbd>G</kbd></span></label>
+    <label class="chk"><input id="optTrails" type="checkbox" checked><span>Trails <kbd>T</kbd></span></label>
+    <label class="chk"><input id="optCurtain" type="checkbox"><span>Altitude curtain <kbd>C</kbd></span></label>
+    <label class="chk"><input id="optTrailSel" type="checkbox"><span>Trail selection only</span></label>
+    <label class="slider"><span>Trail length <b id="trailLenVal">90 s</b></span>
+      <input id="optTrailLen" type="range" min="0" max="600" step="10" value="90">
+    </label>
+    <button id="btnZoomSel" class="btn wide">Zoom to selection <kbd>Z</kbd></button>
+    <button id="btnFrameAll" class="btn wide">Frame everything <kbd>H</kbd></button>
+  </div>
+  <div class="panel-head">Shortcuts</div>
+  <div class="keys">
+    <div><kbd>Space</kbd> play / pause</div>
+    <div><kbd>←</kbd><kbd>→</kbd> skip 5 s of playback (<kbd>Shift</kbd> 60 s)</div>
+    <div><kbd>,</kbd><kbd>.</kbd> step exactly one second</div>
+    <div><kbd>-</kbd><kbd>+</kbd> playback speed</div>
+    <div><kbd>Home</kbd><kbd>End</kbd> start / end</div>
+    <div><kbd>Z</kbd> close in on the selection</div>
+    <div>double-click a unit to follow it</div>
+    <div><kbd>Esc</kbd> clear selection</div>
+  </div>
+</aside>
+
+<footer id="transport">
+  <canvas id="timeline"></canvas>
+  <div class="tbar">
+    <button id="btnPlay" class="btn play" title="Play / pause (Space)">▶</button>
+    <button id="btnBack" class="btn" title="Back 10 s">«</button>
+    <button id="btnFwd" class="btn" title="Forward 10 s">»</button>
+    <div class="speed">
+      <button id="btnSlower" class="btn tiny" title="Slower (-)">−</button>
+      <span id="speedVal">1×</span>
+      <button id="btnFaster" class="btn tiny" title="Faster (+)">+</button>
+    </div>
+    <div class="spacer"></div>
+    <div class="clock">
+      <span id="clockMission" class="mission">--:--:--</span>
+      <span id="clockElapsed" class="elapsed">00:00:00 / 00:00:00</span>
+    </div>
+  </div>
+</footer>
+
+<div id="loader" class="overlay">
+  <div class="loader-card">
+    <h1>ACMI Viewer</h1>
+    <p class="lead">Tacview <code>.acmi</code> flight recordings, rendered in the browser.</p>
+
+    <div id="recordings" class="recordings"><div class="muted">Looking for recordings…</div></div>
+
+    <label class="dropzone" id="dropzone">
+      <input type="file" id="fileInput" accept=".acmi,.zip,.txt" hidden>
+      <strong>Drop a .acmi file here</strong>
+      <span>or click to browse — plain text, .zip.acmi and gzip all work</span>
+    </label>
+
+    <div id="progress" class="progress" hidden>
+      <div class="bar"><div id="progressFill"></div></div>
+      <div id="progressText" class="muted">Loading…</div>
+    </div>
+    <div id="loadError" class="error" hidden></div>
+  </div>
+</div>
+
+<script type="module" src="./src/main.js"></script>
+</body>
+</html>

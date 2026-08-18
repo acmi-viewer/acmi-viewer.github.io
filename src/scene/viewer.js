@@ -1,0 +1,520 @@
+// Renderer, camera rig, selection marker and screen labels.
+
+import * as THREE from "three";
+import { OrbitControls } from "../../vendor/OrbitControls.js";
+import { World } from "./world.js";
+import { Entities } from "./entities.js";
+import { Trails } from "./trails.js";
+import { KIND } from "../parser/acmi.js";
+import { BUCKET, BUCKET_SIZE, BUCKET_MIN_PIXELS, bucketOf, colorOf } from "../palette.js";
+
+const LABELLED = new Uint8Array(16);
+LABELLED[KIND.PLANE] = 1;
+LABELLED[KIND.HELI] = 1;
+LABELLED[KIND.SHIP] = 1;
+
+const MAX_LABELS = 90;
+const DEG2RAD = Math.PI / 180;
+
+// Picking is done in screen space, in pixels.
+const PICK_MIN_PX = 15;   // hit radius floor, so distant icons stay clickable
+const PICK_MAX_PX = 64;   // never look further than this from the pointer
+const PICK_POINT_PX = 9;  // flares, chaff and shells get a tight radius
+const POINT_PENALTY_PX = 12; // ...and only win when nothing else is near
+const TIE_PX = 3;         // within this, the nearer object to the camera wins
+
+export class Viewer {
+  constructor(canvas, labelHost) {
+    this.canvas = canvas;
+    this.labelHost = labelHost;
+
+    this.renderer = new THREE.WebGLRenderer({
+      canvas,
+      antialias: true,
+      logarithmicDepthBuffer: true, // metres-to-hundreds-of-km in one scene
+      powerPreference: "high-performance",
+    });
+    this.renderer.setPixelRatio(Math.min(devicePixelRatio || 1, 2));
+
+    this.scene = new THREE.Scene();
+    this.camera = new THREE.PerspectiveCamera(55, 1, 2, 3_000_000);
+    this.camera.position.set(0, 30000, 60000);
+
+    this.controls = new OrbitControls(this.camera, canvas);
+    this.controls.enableDamping = true;
+    this.controls.dampingFactor = 0.08;
+    this.controls.screenSpacePanning = false;
+    this.controls.minDistance = 15;
+    this.controls.maxDistance = 900000;
+    this.controls.maxPolarAngle = Math.PI * 0.499;
+    this.controls.zoomSpeed = 2.5; // the view spans 15 m to 900 km, so notches have to bite
+
+    this.world = null;
+    this.entities = null;
+    this.trails = null;
+    this.replay = null;
+
+    this.follow = false;
+    this.selected = -1;
+
+    this.pickHandlers = [];
+    this.doubleHandlers = [];
+    this.hovered = -1;
+    this.pointerX = 0;
+    this.pointerY = 0;
+    this.pointerInside = false;
+    this.pointerDown = false;
+
+    this.labels = [];
+    this.labelOrder = [];
+
+    this.buildSelectionMarker();
+    this.bindInput();
+    this.resize();
+  }
+
+  buildSelectionMarker() {
+    const g = new THREE.Group();
+    g.visible = false;
+
+    const N = 48;
+    const ring = new Float32Array((N + 1) * 3);
+    for (let i = 0; i <= N; i++) {
+      const a = (i / N) * Math.PI * 2;
+      ring[i * 3] = Math.cos(a);
+      ring[i * 3 + 2] = Math.sin(a);
+    }
+    const rg = new THREE.BufferGeometry();
+    rg.setAttribute("position", new THREE.BufferAttribute(ring, 3));
+    this.selRing = new THREE.Line(rg, new THREE.LineBasicMaterial({ color: 0xffffff, depthTest: false }));
+    this.selRing.renderOrder = 20;
+    g.add(this.selRing);
+
+    const dropPos = new Float32Array(6);
+    const dg = new THREE.BufferGeometry();
+    dg.setAttribute("position", new THREE.BufferAttribute(dropPos, 3).setUsage(THREE.DynamicDrawUsage));
+    this.selDropPos = dropPos;
+    this.selDrop = new THREE.Line(dg, new THREE.LineBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.35, depthTest: false }));
+    this.selDrop.renderOrder = 20;
+
+    this.selGroup = g;
+    this.scene.add(g);
+    this.scene.add(this.selDrop);
+    this.selDrop.visible = false;
+
+    this.hovRing = new THREE.Line(
+      rg,
+      new THREE.LineBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.5, depthTest: false }),
+    );
+    this.hovRing.renderOrder = 19;
+    this.hovRing.visible = false;
+    this.scene.add(this.hovRing);
+  }
+
+  bindInput() {
+    const el = this.canvas;
+    let downX = 0, downY = 0, downT = 0;
+
+    el.addEventListener("pointerdown", (e) => {
+      downX = e.clientX; downY = e.clientY; downT = performance.now();
+      this.pointerDown = true;
+    });
+    el.addEventListener("pointerup", (e) => {
+      this.pointerDown = false;
+      this.pointerX = e.clientX;
+      this.pointerY = e.clientY;
+      this.pointerInside = true;
+      const moved = Math.hypot(e.clientX - downX, e.clientY - downY);
+      if (moved > 5 || performance.now() - downT > 400) return; // a drag, not a click
+      const hit = this.pickAt(e.clientX, e.clientY);
+      for (const h of this.pickHandlers) h(hit);
+    });
+    el.addEventListener("pointermove", (e) => {
+      this.pointerX = e.clientX;
+      this.pointerY = e.clientY;
+      this.pointerInside = true;
+    });
+    el.addEventListener("dblclick", (e) => {
+      const hit = this.pickAt(e.clientX, e.clientY);
+      if (hit < 0) return;
+      for (const h of this.doubleHandlers) h(hit);
+    });
+    el.addEventListener("pointerleave", () => { this.pointerInside = false; });
+    el.addEventListener("pointercancel", () => { this.pointerDown = false; });
+  }
+
+  onPick(fn) { this.pickHandlers.push(fn); }
+  onPickDouble(fn) { this.doubleHandlers.push(fn); }
+
+  /**
+   * Nearest object to a screen point, or -1.
+   *
+   * Screen space rather than a geometry raycast. The icons are deliberately
+   * thin - a dart is mostly empty space inside its bounding box - so
+   * triangle-accurate hits were almost impossible to land. Every object instead
+   * gets a hit radius of at least PICK_MIN_PX, growing with the icon once it is
+   * bigger than that on screen, and the candidate closest to the pointer wins.
+   *
+   * That is what makes a tight formation workable: the radius is fixed in
+   * pixels, so zooming in spreads the group across more of the screen and the
+   * hit areas separate with it, while zoomed out you still get whichever
+   * aircraft your pointer is actually nearest.
+   */
+  pickAt(clientX, clientY) {
+    const r = this.replay;
+    const ents = this.entities;
+    if (!r || !ents) return -1;
+
+    const rect = this.canvas.getBoundingClientRect();
+    const px = clientX - rect.left;
+    const py = clientY - rect.top;
+    const w = rect.width;
+    const h = rect.height;
+
+    // world size that spans one pixel at unit distance
+    const perPixel = (2 * Math.tan((this.camera.fov * DEG2RAD) / 2)) / Math.max(1, h);
+    const cam = this.camera.position;
+    const kinds = r.a.kind;
+    const visible = ents.kindVisible;
+    const v = _pick;
+
+    let best = -1;
+    let bestScore = Infinity;
+    let bestDepth = Infinity;
+
+    for (let s = 0; s < r.activeCount; s++) {
+      const i = r.active[s];
+      const kind = kinds[i];
+      if (!visible[kind]) continue;
+
+      const x = r.sx[s], y = r.sy[s], z = r.sz[s];
+      v.set(x, y, z).project(this.camera);
+      if (v.z > 1) continue; // behind the camera
+
+      const dx = (v.x * 0.5 + 0.5) * w - px;
+      const dy = (-v.y * 0.5 + 0.5) * h - py;
+      const d2 = dx * dx + dy * dy;
+      if (d2 > PICK_MAX_PX * PICK_MAX_PX) continue;
+
+      const b = bucketOf(kind);
+      const depth = Math.sqrt(
+        (x - cam.x) * (x - cam.x) + (y - cam.y) * (y - cam.y) + (z - cam.z) * (z - cam.z),
+      );
+
+      let radius;
+      if (b === BUCKET.POINT) {
+        radius = PICK_POINT_PX;
+      } else {
+        // same sizing rule the renderer uses, expressed in pixels
+        const iconPx = Math.max(
+          BUCKET_SIZE[b] / (perPixel * Math.max(depth, 1e-3)),
+          BUCKET_MIN_PIXELS[b],
+        );
+        radius = Math.max(PICK_MIN_PX, iconPx * 0.6);
+      }
+      if (d2 > radius * radius) continue;
+
+      let score = Math.sqrt(d2);
+      if (b === BUCKET.POINT) score += POINT_PENALTY_PX;
+
+      if (score < bestScore - TIE_PX) {
+        bestScore = score; bestDepth = depth; best = i;
+      } else if (score < bestScore + TIE_PX && depth < bestDepth) {
+        // effectively the same spot on screen: take whatever is in front
+        if (score < bestScore) bestScore = score;
+        bestDepth = depth; best = i;
+      }
+    }
+    return best;
+  }
+
+  setReplay(replay) {
+    this.dispose();
+    this.replay = replay;
+    this.hovered = -1;
+    this.hovRing.visible = false;
+
+    const b = replay.meta.bounds || { minX: -200000, maxX: 200000, minZ: -200000, maxZ: 200000 };
+    const extent = Math.max(b.maxX - b.minX, b.maxZ - b.minZ, 60000) / 2;
+    this.world = new World(this.scene, extent);
+    this.entities = new Entities(this.scene, replay);
+    this.trails = new Trails(this.scene, replay);
+    this.extent = extent;
+    this.frameAll();
+  }
+
+  dispose() {
+    if (this.entities) { this.entities.dispose(); this.entities = null; }
+    if (this.trails) { this.trails.dispose(); this.trails = null; }
+    if (this.world) {
+      for (const m of [this.world.sky, this.world.ground, this.world.grid]) {
+        this.scene.remove(m);
+        m.geometry.dispose();
+        m.material.dispose();
+      }
+      for (const l of this.world.lights) this.scene.remove(l);
+      this.world = null;
+    }
+    this.clearLabels();
+  }
+
+  frameAll() {
+    const b = this.replay?.meta.bounds;
+    const cx = b ? (b.minX + b.maxX) / 2 : 0;
+    const cz = b ? (b.minZ + b.maxZ) / 2 : 0;
+    const d = this.extent * 1.6;
+    this.controls.target.set(cx, 0, cz);
+    this.camera.position.set(cx, d * 0.55, cz + d);
+    this.controls.update();
+    this.follow = false;
+  }
+
+  select(i) {
+    this.selected = i;
+    if (this.entities) this.entities.selected = i;
+    if (this.trails) this.trails.selected = i;
+    this.selGroup.visible = i >= 0;
+    this.selDrop.visible = i >= 0;
+  }
+
+  setFollow(on) {
+    // Engaging follow keeps the camera exactly where it is; the next frame
+    // carries it over to the target. Zoom and orbit stay under user control.
+    this.follow = on && this.selected >= 0;
+  }
+
+  /**
+   * Put a world point at the centre of the view. A rigid translation of both
+   * camera and target, so view distance and angle come through untouched.
+   */
+  centerOnPoint(x, y, z) {
+    const tgt = this.controls.target;
+    this.camera.position.x += x - tgt.x;
+    this.camera.position.y += y - tgt.y;
+    this.camera.position.z += z - tgt.z;
+    tgt.set(x, y, z);
+  }
+
+  /** Centre on an object, if it is present at the current time. */
+  centerOn(i) {
+    const r = this.replay;
+    if (!r || i < 0 || !r.isActive(i)) return false;
+    const s = r.slot(i);
+    this.centerOnPoint(r.sx[s], r.sy[s], r.sz[s]);
+    this.controls.update();
+    return true;
+  }
+
+  /**
+   * Pull the camera in to a readable distance from the selection, keeping the
+   * direction it is already looking from. Follow deliberately preserves your
+   * zoom, so this is the explicit way to close the distance.
+   */
+  zoomToSelection() {
+    const r = this.replay;
+    const i = this.selected;
+    if (!r || i < 0 || !r.isActive(i)) return false;
+    const s = r.slot(i);
+
+    const want = CLOSE_DISTANCE[r.a.kind[i]] || 600;
+    const dir = _tmp.copy(this.camera.position).sub(this.controls.target);
+    if (dir.lengthSq() < 1) dir.set(0, 0.35, 1);
+    dir.setLength(want); // distance only - the viewing angle is the user's
+
+    this.controls.target.set(r.sx[s], r.sy[s], r.sz[s]);
+    this.camera.position.copy(this.controls.target).add(dir);
+    this.controls.update();
+    return true;
+  }
+
+  /** Draw the world at the replay's current time. */
+  render() {
+    const r = this.replay;
+    if (!r) return;
+
+    if (this.follow && this.selected >= 0 && r.isActive(this.selected)) {
+      // Carry the camera along by the target's own displacement rather than
+      // restoring a stored offset. OrbitControls applies the wheel dolly the
+      // moment the event arrives, so rewriting camera.position from a snapshot
+      // taken last frame would throw every zoom away.
+      const s = r.slot(this.selected);
+      this.centerOnPoint(r.sx[s], r.sy[s], r.sz[s]);
+    }
+
+    this.controls.update();
+
+    // near plane tracks the viewing distance so the log depth buffer stays sane
+    const dist = this.camera.position.distanceTo(this.controls.target);
+    this.camera.near = Math.max(1, dist * 0.0004);
+    this.camera.far = Math.max(200000, this.extent * 8);
+    this.camera.updateProjectionMatrix();
+    this.camera.updateMatrixWorld();
+
+    // one hover resolve per frame, not per pointermove
+    const hover = this.pointerInside && !this.pointerDown ? this.pickAt(this.pointerX, this.pointerY) : -1;
+    if (hover !== this.hovered) {
+      this.hovered = hover;
+      this.canvas.style.cursor = hover >= 0 ? "pointer" : "";
+    }
+    this.entities.hovered = hover;
+
+    this.world.follow(this.camera);
+    this.entities.update(this.camera, this.height);
+    this.trails.update();
+    this.updateSelectionMarker();
+    this.updateHoverMarker();
+    this.renderer.render(this.scene, this.camera);
+    this.updateLabels();
+  }
+
+  updateHoverMarker() {
+    const r = this.replay;
+    const i = this.hovered;
+    if (i < 0 || i === this.selected || !r.isActive(i)) {
+      this.hovRing.visible = false;
+      return;
+    }
+    const s = r.slot(i);
+    const x = r.sx[s], y = r.sy[s], z = r.sz[s];
+    const cam = this.camera.position;
+    const dist = Math.sqrt(
+      (x - cam.x) * (x - cam.x) + (y - cam.y) * (y - cam.y) + (z - cam.z) * (z - cam.z),
+    );
+    this.hovRing.position.set(x, y, z);
+    this.hovRing.scale.setScalar(Math.max(22, dist * 0.021));
+    this.hovRing.visible = true;
+  }
+
+  updateSelectionMarker() {
+    const r = this.replay;
+    const i = this.selected;
+    if (i < 0 || !r.isActive(i)) {
+      this.selGroup.visible = false;
+      this.selDrop.visible = false;
+      return;
+    }
+    const s = r.slot(i);
+    const x = r.sx[s], y = r.sy[s], z = r.sz[s];
+    const dist = this.camera.position.distanceTo(new THREE.Vector3(x, y, z));
+    const radius = Math.max(30, dist * 0.028);
+    this.selGroup.position.set(x, y, z);
+    this.selGroup.scale.setScalar(radius);
+    this.selGroup.visible = true;
+
+    this.selDropPos[0] = x; this.selDropPos[1] = y; this.selDropPos[2] = z;
+    this.selDropPos[3] = x; this.selDropPos[4] = 0; this.selDropPos[5] = z;
+    this.selDrop.geometry.attributes.position.needsUpdate = true;
+    this.selDrop.visible = y > 50;
+  }
+
+  // --- labels ---------------------------------------------------------------
+
+  clearLabels() {
+    for (const el of this.labels) el.remove();
+    this.labels.length = 0;
+  }
+
+  labelEl(k) {
+    let el = this.labels[k];
+    if (!el) {
+      el = document.createElement("div");
+      el.className = "obj-label";
+      this.labelHost.appendChild(el);
+      this.labels[k] = el;
+    }
+    return el;
+  }
+
+  updateLabels() {
+    const r = this.replay;
+    if (!r || !this.showLabels) {
+      for (const el of this.labels) el.style.display = "none";
+      return;
+    }
+
+    const kinds = r.a.kind;
+    const cam = this.camera.position;
+    const cand = this.labelOrder;
+    cand.length = 0;
+    for (let s = 0; s < r.activeCount; s++) {
+      const i = r.active[s];
+      if (!LABELLED[kinds[i]] && i !== this.selected) continue;
+      if (!this.entities.kindVisible[kinds[i]] && i !== this.selected) continue;
+      const dx = r.sx[s] - cam.x, dy = r.sy[s] - cam.y, dz = r.sz[s] - cam.z;
+      cand.push([dx * dx + dy * dy + dz * dz, s, i]);
+    }
+    cand.sort((a, b) => a[0] - b[0]);
+
+    const v = _v;
+    const w = this.width, h = this.height;
+    // coarse occupancy grid: nearest label wins a cell, the rest are dropped
+    const cw = 68, ch = 28;
+    const gx = Math.ceil(w / cw) + 2, gy = Math.ceil(h / ch) + 2;
+    if (!this.occ || this.occ.length < gx * gy) this.occ = new Int32Array(gx * gy);
+    const occ = this.occ;
+    this.occStamp = (this.occStamp || 0) + 1;
+    const stamp = this.occStamp;
+
+    let used = 0;
+    for (let n = 0; n < cand.length && used < MAX_LABELS; n++) {
+      const [, s, i] = cand[n];
+      v.set(r.sx[s], r.sy[s], r.sz[s]).project(this.camera);
+      if (v.z > 1 || v.x < -1.15 || v.x > 1.15 || v.y < -1.15 || v.y > 1.15) continue;
+      const sx = (v.x * 0.5 + 0.5) * w;
+      const sy = (-v.y * 0.5 + 0.5) * h;
+      if (i !== this.selected) {
+        // a label is about two cells wide; claim both so neighbours don't collide
+        const col = Math.floor(sx / cw) + 1;
+        const row = Math.floor(sy / ch) + 1;
+        const a = row * gx + col;
+        const b = a + 1;
+        if (a < 0 || b >= occ.length || occ[a] === stamp || occ[b] === stamp) continue;
+        occ[a] = stamp;
+        occ[b] = stamp;
+      }
+      const el = this.labelEl(used++);
+      el.style.display = "block";
+      el.style.transform = `translate(${sx.toFixed(1)}px, ${sy.toFixed(1)}px)`;
+      const alt = Math.round(r.sy[s] * 3.28084 / 100) * 100;
+      const spd = Math.round(Math.hypot(r.svx[s], r.svy[s], r.svz[s]) * 1.94384);
+      const txt = `${r.label(i)}\n${alt}ft  ${spd}kt`;
+      if (el.dataset.txt !== txt) {
+        el.dataset.txt = txt;
+        el.textContent = txt;
+      }
+      const sel = i === this.selected;
+      const colHex = sel ? "#ffffff" : "#" + colorOf(r.color(i)).toString(16).padStart(6, "0");
+      if (el.dataset.col !== colHex) {
+        el.dataset.col = colHex;
+        el.style.color = colHex;
+      }
+      el.classList.toggle("selected", sel);
+    }
+    for (let k = used; k < this.labels.length; k++) this.labels[k].style.display = "none";
+  }
+
+  resize() {
+    const w = this.canvas.clientWidth || window.innerWidth;
+    const h = this.canvas.clientHeight || window.innerHeight;
+    this.width = w;
+    this.height = h;
+    this.renderer.setSize(w, h, false);
+    this.camera.aspect = w / Math.max(1, h);
+    this.camera.updateProjectionMatrix();
+  }
+}
+
+const _v = new THREE.Vector3();
+const _tmp = new THREE.Vector3();
+const _pick = new THREE.Vector3();
+
+// Comfortable viewing distance per kind, in metres.
+const CLOSE_DISTANCE = new Float32Array(16).fill(600);
+CLOSE_DISTANCE[KIND.PLANE] = 700;
+CLOSE_DISTANCE[KIND.HELI] = 400;
+CLOSE_DISTANCE[KIND.SHIP] = 1500;
+CLOSE_DISTANCE[KIND.VEHICLE] = 260;
+CLOSE_DISTANCE[KIND.STATIC] = 400;
+CLOSE_DISTANCE[KIND.HUMAN] = 150;
+CLOSE_DISTANCE[KIND.MISSILE] = 300;
+CLOSE_DISTANCE[KIND.BOMB] = 300;

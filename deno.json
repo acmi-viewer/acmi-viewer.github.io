@@ -1,0 +1,11 @@
+{
+  "imports": {
+    "three": "./vendor/three.module.js"
+  },
+  "compilerOptions": {
+    "lib": ["deno.ns", "dom", "dom.iterable", "dom.asynciterable", "esnext"]
+  },
+  "tasks": {
+    "serve": "deno run --allow-net --allow-read server.js"
+  }
+}
