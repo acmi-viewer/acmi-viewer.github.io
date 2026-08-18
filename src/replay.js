@@ -28,11 +28,24 @@ export class Replay {
     this.slotCap = 0;
     this.active = new Uint32Array(0);
     this.activeCount = 0;
+    this.history = null;
     this.setChunk(meta, strings, arrays);
   }
 
   /** Called after the backing chunk is swapped, so caches can be rebuilt. */
   onChunkChange(fn) { this.chunkListeners.push(fn); }
+
+  /**
+   * The chunk immediately before this one, when it is still in memory and
+   * genuinely adjacent. Trails reach back into it so a unit's history does not
+   * restart at a chunk boundary; without it every trail collapses to a point
+   * at each seam and grows back over the trail window.
+   *
+   * @param {{arrays:object, byId:Map<number,number>, shift:number}|null} h
+   *   `shift` is how far this chunk starts after that one, in seconds, so a
+   *   sample at `T` there sits at `T - shift` on this chunk's clock.
+   */
+  setHistory(h) { this.history = h || null; }
 
   allocSlots(cap) {
     this.slotCap = cap;

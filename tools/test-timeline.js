@@ -1,7 +1,11 @@
 // Exercises the multi-chunk runtime without a browser: chunk switching, gap
 // skipping, cross-chunk identity, and continuity of motion over a seam.
 //
-//   deno run -A tools/test-timeline.js <manifest.json>
+//   deno run -A tools/test-timeline.js <manifest.json> [maxChunks]
+//
+// A real timeline runs to thousands of chunks, far more than fits in memory at
+// once, so by default this tests a contiguous slice wide enough to span a
+// recording boundary. Pass `all` to take the whole thing.
 //
 // The chunk store is stubbed out with one that parses straight off disk, so
 // what is under test is the session logic rather than the worker plumbing.
@@ -14,8 +18,30 @@ import { makeDecompressor, readStream } from "../src/chunk/decompress.js";
 
 const manifestPath = Deno.args[0];
 if (!manifestPath) {
-  console.error("usage: deno run -A tools/test-timeline.js <manifest.json>");
+  console.error("usage: deno run -A tools/test-timeline.js <manifest.json> [maxChunks|all]");
   Deno.exit(1);
+}
+const LIMIT = Deno.args[1] === "all" ? Infinity : Number(Deno.args[1] || "90");
+
+/**
+ * Cut the manifest down to its first `n` chunks, keeping segments and pilots
+ * consistent with what is left, so every check still reasons about a coherent
+ * timeline rather than a manifest with dangling references.
+ */
+function sliceManifest(m, n) {
+  const all = m.chunks.slice().sort((a, b) => a.t0 - b.t0);
+  if (all.length <= n) return m;
+  const chunks = all.slice(0, n);
+  const lo = chunks[0].t0, hi = chunks[chunks.length - 1].t1;
+  const segIds = new Set(chunks.map((c) => c.s));
+  return {
+    ...m,
+    chunks,
+    segments: (m.segments || []).filter((sg) => segIds.has(sg.id)),
+    pilots: (m.pilots || [])
+      .map((p) => ({ n: p.n, s: p.s.filter((x) => x[0] >= lo && x[1] <= hi) }))
+      .filter((p) => p.s.length),
+  };
 }
 
 let failures = 0;
@@ -24,7 +50,12 @@ function check(ok, msg) {
   if (!ok) failures++;
 }
 
-const manifest = JSON.parse(await Deno.readTextFile(manifestPath));
+const full = JSON.parse(await Deno.readTextFile(manifestPath));
+const manifest = sliceManifest(full, LIMIT);
+if (manifest !== full) {
+  console.log(`(${full.chunks.length} chunks in the manifest; testing the first ${manifest.chunks.length})
+`);
+}
 const base = new URL(`file:///${manifestPath.replace(/\\/g, "/")}`).href;
 const index = new TimelineIndex(manifest, base);
 

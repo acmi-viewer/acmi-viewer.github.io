@@ -83,6 +83,13 @@ export class ObjectList {
     this.shownCount = 0;
   }
 
+  /**
+   * The backing chunk changed but the recording did not. Rebuild the contents
+   * on the next update and leave the DOM alone - tearing the rows out and
+   * putting them back is a visible flash at every chunk boundary.
+   */
+  markDirty() { this.dirty = true; }
+
   setSelected(i) {
     if (this.selected === i) return;
     this.selected = i;

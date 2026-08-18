@@ -18,9 +18,29 @@ TRAILED[KIND.MISSILE] = 1;
 TRAILED[KIND.BOMB] = 1;
 TRAILED[KIND.SHIP] = 1;
 
+// Which kinds get a curtain. Missiles are deliberately left out: a busy
+// engagement puts dozens in the air at once and the ribbons swallow the picture
+// they are meant to clarify. Selecting one still draws its curtain, because
+// then you are looking at that missile on purpose.
+const CURTAINED = new Uint8Array(16);
+CURTAINED[KIND.PLANE] = 1;
+CURTAINED[KIND.HELI] = 1;
+CURTAINED[KIND.BOMB] = 1;
+CURTAINED[KIND.SHIP] = 1;
+
 const CURTAIN_TOP_ALPHA = 0.42;
 const CURTAIN_BOTTOM_ALPHA = 0.03;
 const CURTAIN_MIN_ALTITUDE = 3; // metres; skip ribbons for things sitting on the deck
+
+/** First sample index at or after `t` within one object's block. */
+function lowerBoundIn(T, offset, count, t) {
+  let lo = 0, hi = count;
+  while (lo < hi) {
+    const mid = (lo + hi) >> 1;
+    if (T[offset + mid] < t) lo = mid + 1; else hi = mid;
+  }
+  return lo;
+}
 
 function fade(age) {
   const a = age < 0 ? 0 : age > 1 ? 1 : age;
@@ -106,6 +126,10 @@ export class Trails {
     return TRAILED[kind] === 1;
   }
 
+  curtained(i, kind) {
+    return i === this.selected || CURTAINED[kind] === 1;
+  }
+
   update() {
     const g = this.mesh.geometry;
     const cg = this.curtainMesh.geometry;
@@ -119,7 +143,7 @@ export class Trails {
 
     const t = r.time;
     const tStart = t - this.window;
-    const { T, X, Y, Z, offset, count, kind } = r.a;
+    const { T, X, Y, Z, offset, count, kind, objId } = r.a;
     const pos = this.positions;
     const col = this.colors;
     const cpos = this.curtainPos;
@@ -127,6 +151,10 @@ export class Trails {
     const rgb = this.rgb;
     const max = this.max;
     const cmax = this.curtain ? this.curtainMax : 0;
+
+    // The chunk before this one, if it is still resident and adjacent. Reaching
+    // into it is what keeps a trail unbroken across a chunk boundary.
+    const hist = tStart < 0 ? r.history : null;
 
     let wanted = 0;
     for (let s = 0; s < r.activeCount; s++) {
@@ -149,40 +177,85 @@ export class Trails {
     for (let s = 0; s < r.activeCount && v + 2 <= max; s++) {
       const i = r.active[s];
       if (!this.wants(i, kind[i])) continue;
-      const c = count[i];
-      if (c < 2) continue;
 
-      const o = offset[i];
-      const k1 = r.locate(i, t, r.cursor[i]);
-      let k0 = r.lowerBound(i, tStart);
-      if (k0 > 0) k0--; // include the sample straddling the window start
-      if (k0 > k1) continue;
+      // this chunk's slice of the window
+      const c = count[i];
+      let k1 = -1, k0 = 0;
+      if (c > 0) {
+        k1 = r.locate(i, t, r.cursor[i]);
+        k0 = r.lowerBound(i, tStart);
+        if (k0 > 0) k0--; // include the sample straddling the window start
+        if (k0 > k1) k1 = -1;
+      }
+
+      // the previous chunk's slice, mapped onto this chunk's clock
+      let hj = -1, hk0 = 0, hk1 = -1, hOff = 0;
+      if (hist) {
+        const found = hist.byId.get(objId[i]);
+        if (found !== undefined && hist.count[found] > 0) {
+          hj = found;
+          hOff = hist.offset[hj];
+          hk1 = hist.count[hj] - 1;
+          hk0 = lowerBoundIn(hist.T, hOff, hist.count[hj], tStart + hist.shift);
+          if (hk0 > 0) hk0--;
+          if (hk0 > hk1) hk1 = -1;
+        }
+      }
+
+      const nHist = hk1 >= hk0 ? hk1 - hk0 + 1 : 0;
+      const nCur = k1 >= k0 ? k1 - k0 + 1 : 0;
+      if (nHist + nCur < 1) continue;
 
       const cr = rgb[i * 3], cgn = rgb[i * 3 + 1], cb = rgb[i * 3 + 2];
-      const stride = Math.max(1, Math.ceil((k1 - k0) / budget));
+      const curtain = this.curtain && this.curtained(i, kind[i]);
+      const stride = Math.max(1, Math.ceil((nHist + nCur) / budget));
 
-      let p = o + k0;
-      let x1 = X[p], y1 = Y[p], z1 = Z[p];
-      let f1 = fade((t - T[p]) / this.window);
+      let have = false;
+      let x1 = 0, y1 = 0, z1 = 0, f1 = 0;
+      let k = hk0;
 
-      for (let k = k0 + stride; k <= k1 && v + 2 <= max; k += stride) {
-        const q = o + k;
-        const x2 = X[q], y2 = Y[q], z2 = Z[q];
-        const f2 = fade((t - T[q]) / this.window);
-
-        v = this.line(pos, col, v, x1, y1, z1, f1, x2, y2, z2, f2, cr, cgn, cb);
-        if (this.curtain && cv + 6 <= cmax) {
-          cv = this.ribbon(cpos, ccol, cv, x1, y1, z1, f1, x2, y2, z2, f2, cr, cgn, cb);
+      // --- the tail that lives in the previous chunk ------------------------
+      if (nHist) {
+        for (; k <= hk1 && v + 2 <= max; k += stride) {
+          const q = hOff + k;
+          const age = (t - (hist.T[q] - hist.shift)) / this.window;
+          const x2 = hist.X[q], y2 = hist.Y[q], z2 = hist.Z[q];
+          const f2 = fade(age);
+          if (have) {
+            v = this.line(pos, col, v, x1, y1, z1, f1, x2, y2, z2, f2, cr, cgn, cb);
+            if (curtain && cv + 6 <= cmax) {
+              cv = this.ribbon(cpos, ccol, cv, x1, y1, z1, f1, x2, y2, z2, f2, cr, cgn, cb);
+            }
+          }
+          x1 = x2; y1 = y2; z1 = z2; f1 = f2;
+          have = true;
         }
+      }
 
-        x1 = x2; y1 = y2; z1 = z2; f1 = f2;
+      // --- and the rest, in this one ---------------------------------------
+      if (nCur) {
+        // carry the stride phase over the join so decimation stays even
+        const skip = nHist ? Math.max(0, k - (hk1 + 1)) : 0;
+        for (let j = k0 + skip; j <= k1 && v + 2 <= max; j += stride) {
+          const q = offset[i] + j;
+          const x2 = X[q], y2 = Y[q], z2 = Z[q];
+          const f2 = fade((t - T[q]) / this.window);
+          if (have) {
+            v = this.line(pos, col, v, x1, y1, z1, f1, x2, y2, z2, f2, cr, cgn, cb);
+            if (curtain && cv + 6 <= cmax) {
+              cv = this.ribbon(cpos, ccol, cv, x1, y1, z1, f1, x2, y2, z2, f2, cr, cgn, cb);
+            }
+          }
+          x1 = x2; y1 = y2; z1 = z2; f1 = f2;
+          have = true;
+        }
       }
 
       // final leg from the last drawn sample to the interpolated present
-      if (v + 2 <= max && r.positionAt(i, t, this.tmp)) {
+      if (have && v + 2 <= max && r.positionAt(i, t, this.tmp)) {
         const x2 = this.tmp[0], y2 = this.tmp[1], z2 = this.tmp[2];
         v = this.line(pos, col, v, x1, y1, z1, f1, x2, y2, z2, 1, cr, cgn, cb);
-        if (this.curtain && cv + 6 <= cmax) {
+        if (curtain && cv + 6 <= cmax) {
           cv = this.ribbon(cpos, ccol, cv, x1, y1, z1, f1, x2, y2, z2, 1, cr, cgn, cb);
         }
       }

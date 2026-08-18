@@ -321,13 +321,16 @@ function beginSession(s) {
     const base = timeBase();
     objectList.setTimeBase(base);
     inspector.setTimeBase(base);
-    objectList.setReplay(replay);
+    objectList.markDirty();
     const want = pendingSelectId || selectedId;
     const i = want ? replay.indexOfId(want) : -1;
     if (i >= 0) {
       select(i);
       if (pendingSelectId) { viewer.centerOn(i); pendingSelectId = 0; }
     } else {
+      // keep `selectedId` so the unit is picked up again when it reappears,
+      // but stop pointing the highlight at an index from the old chunk
+      viewer.select(-1);
       inspector.select(-1);
       objectList.setSelected(-1);
     }

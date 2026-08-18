@@ -1,13 +1,14 @@
 // Check a built timeline: every chunk must stand alone, and objects that live
 // across a cut must land in the same place on both sides of it.
 //
-//   deno run -A tools/verify.js <manifest.json>
+//   deno run -A tools/verify.js <manifest.json> [maxChunks|all]
 
 import { AcmiParser } from "../src/parser/acmi.js";
 import { makeDecompressor, readStream } from "../src/chunk/decompress.js";
 
 const manifestPath = Deno.args[0];
-if (!manifestPath) { console.error("usage: deno run -A tools/verify.js <manifest.json>"); Deno.exit(1); }
+if (!manifestPath) { console.error("usage: deno run -A tools/verify.js <manifest.json> [maxChunks|all]"); Deno.exit(1); }
+const LIMIT = Deno.args[1] === "all" ? Infinity : Number(Deno.args[1] || "60");
 const dir = manifestPath.replace(/[\/][^\/]+$/, "");
 const manifest = JSON.parse(await Deno.readTextFile(manifestPath));
 const origin = { x: manifest.world.originX, z: manifest.world.originZ };
@@ -28,8 +29,14 @@ async function loadChunk(rel) {
 let fail = 0;
 const check = (ok, msg) => { if (!ok) { console.log(`  FAIL ${msg}`); fail++; } };
 
+const ordered = manifest.chunks.slice().sort((a, b) => a.t0 - b.t0);
+const under = ordered.slice(0, LIMIT === Infinity ? ordered.length : LIMIT);
+if (under.length < ordered.length) {
+  console.log(`(${ordered.length} chunks in the manifest; checking the first ${under.length})`);
+}
+
 let prev = null, prevChunk = null, prevEnd = null, prevSeg = null;
-for (const c of manifest.chunks) {
+for (const c of under) {
   const r = await loadChunk(c.u);
   const n = r.meta.objectCount;
   const named = (() => { let k = 0; for (let i = 0; i < n; i++) if (r.strings[r.arrays.sType[i]]) k++; return k; })();
@@ -70,5 +77,5 @@ for (const c of manifest.chunks) {
   prev = r; prevChunk = c.u; prevEnd = c.t1; prevSeg = c.s;
 }
 
-console.log(fail ? `\n${fail} check(s) FAILED` : `\nAll checks passed (${manifest.chunks.length} chunks).`);
+console.log(fail ? `\n${fail} check(s) FAILED` : `\nAll checks passed (${under.length} chunks).`);
 Deno.exit(fail ? 1 : 0);

@@ -286,6 +286,18 @@ attribute, which three.js turns into `USE_COLOR_ALPHA`) so it fades both with ag
 towards the ground. Rebuilding both every frame costs about 0.25 ms for a 600 s trail —
 indistinguishable from rebuilding the line alone.
 
+
+Missiles are trailed but never get a curtain of their own: a busy engagement
+puts dozens in the air and the ribbons swallow the picture they exist to
+clarify. Selecting one draws its curtain anyway, because then you are looking at
+that missile on purpose.
+
+Across a chunk boundary a trail reads back into the previous chunk, which the
+store keeps resident for exactly this reason. Without it a unit's history would
+restart at every seam - the trail collapsing to a point and growing back over
+the trail window, which reads as the whole battle stopping and starting again.
+If the older chunk has been evicted the trail simply stops at the boundary
+rather than showing something wrong.
 ### Picking
 
 Hit testing is done in screen space, not by raycasting the geometry. The icons are

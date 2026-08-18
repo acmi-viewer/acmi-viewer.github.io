@@ -6,6 +6,21 @@ import { Replay } from "../replay.js";
 import { loadManifest } from "./manifest.js";
 import { ChunkStore } from "./store.js";
 
+/**
+ * objId -> index for a chunk, cached against the chunk's own arrays so it is
+ * built once however often the chunk is revisited.
+ */
+const idMaps = new WeakMap();
+function idMapFor(arrays) {
+  let m = idMaps.get(arrays.objId);
+  if (m) return m;
+  m = new Map();
+  const oid = arrays.objId;
+  for (let i = 0; i < oid.length; i++) m.set(oid[i], i);
+  idMaps.set(arrays.objId, m);
+  return m;
+}
+
 /** One .acmi, held entirely in memory - the original behaviour. */
 export class SingleSession {
   constructor(replay) {
@@ -51,9 +66,11 @@ export class TimelineSession {
     this.buffering = false;
     this.gap = null;
     this.pendingSeek = null;
+    this.historyPending = false;
     this.lastT = index.t0[first];
     this.listeners = [];
     store.window(first, 1);
+    this.attachHistory(first);
   }
 
   /** Called with the chunk index whenever the backing chunk changes. */
@@ -94,16 +111,53 @@ export class TimelineSession {
       // session which chunk they are now looking at
       this.current = i;
       this.replay.setChunk(c.meta, c.strings, c.arrays);
+      this.attachHistory(i);
       this.store.window(i, speed);
       for (const fn of this.listeners) fn(i, c);
     }
     this.buffering = false;
+    // a prefetched previous chunk may only just have landed
+    if (this.historyPending) this.attachHistory(this.current);
 
     // Coverage can run a frame past the chunk's own last sample; clamp so the
     // comparison against replay.time does not re-seek on every frame.
     const local = Math.min(t - idx.t0[this.current], this.replay.duration);
     if (local !== this.replay.time) this.replay.seek(local);
     return true;
+  }
+
+  /**
+   * Give the replay the chunk immediately before this one, so trails can reach
+   * back past the seam. Only when the two are genuinely adjacent and the older
+   * one is still resident - across a gap there is no history to speak of, and
+   * after an eviction the trail simply stops at the boundary as it used to.
+   */
+  attachHistory(i) {
+    const idx = this.index;
+    if (i <= 0 || idx.t0[i] - idx.t1[i - 1] > 2) {
+      this.replay.setHistory(null);
+      return;
+    }
+    const prev = this.store.peek(i - 1);
+    if (!prev) {
+      this.replay.setHistory(null);
+      // pull it back in: scrubbing backwards wants it anyway, and update()
+      // retries the attach once it lands
+      this.historyPending = true;
+      this.store.prefetch(i - 1);
+      return;
+    }
+    this.historyPending = false;
+    this.replay.setHistory({
+      T: prev.arrays.T,
+      X: prev.arrays.X,
+      Y: prev.arrays.Y,
+      Z: prev.arrays.Z,
+      offset: prev.arrays.offset,
+      count: prev.arrays.count,
+      byId: idMapFor(prev.arrays),
+      shift: idx.t0[i] - idx.t0[i - 1],
+    });
   }
 
   /** End of the last recorded moment before the gap containing `t`. */

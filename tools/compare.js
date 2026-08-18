@@ -52,7 +52,12 @@ console.log(`  ${orig.n.toLocaleString()} objects, ${(orig.duration / 3600).toFi
 
 const segT0 = manifest.segments[0].t0;
 const chunks = [];
-for (const c of manifest.chunks) {
+// only the chunks the comparison window actually reaches; a full manifest runs
+// to thousands and there is no sense parsing the rest
+const wanted = manifest.chunks
+  .filter((c) => c.t0 - segT0 < MINUTES * 60 && c.t1 - segT0 > 0)
+  .sort((a, b) => a.t0 - b.t0);
+for (const c of wanted) {
   chunks.push({ local: c.t0 - segT0, end: c.t1 - segT0, replay: await parseFile(`${dir}/${c.u}`), u: c.u });
 }
 console.log(`  ${chunks.length} chunks loaded\n`);
