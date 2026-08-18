@@ -10,7 +10,12 @@ const GROUPS = {
   countermeasures: [KIND.FLARE, KIND.CHAFF, KIND.DEBRIS, KIND.UNKNOWN],
 };
 
-const MAX_ROWS = 400;
+// The list is plain DOM, not virtualised. 1000 rows covers every aircraft in a
+// long recording; broader filters get truncated with a count to say so.
+const MAX_ROWS = 1000;
+const SCAN_LIMIT = MAX_ROWS * 4;
+const STATE_INTERVAL = 150; // ms between cheap present/absent refreshes
+const REBUILD_INTERVAL = 400; // ms between full rebuilds while filtering on presence
 
 export class ObjectList {
   constructor(host, { search, activeOnly, group, count }, onSelect) {
@@ -23,8 +28,10 @@ export class ObjectList {
     this.replay = null;
     this.selected = -1;
     this.rows = [];
+    this.shownCount = 0;
     this.dirty = true;
     this.lastBuild = 0;
+    this.lastState = 0;
 
     const mark = () => { this.dirty = true; };
     search.addEventListener("input", mark);
@@ -43,6 +50,7 @@ export class ObjectList {
     this.dirty = true;
     this.host.textContent = "";
     this.rows.length = 0;
+    this.shownCount = 0;
   }
 
   setSelected(i) {
@@ -51,14 +59,23 @@ export class ObjectList {
     for (const row of this.rows) row.el.classList.toggle("selected", row.i === i);
   }
 
-  /** Called every frame; only rebuilds when something actually changed. */
+  /**
+   * Called every frame. A full rebuild only happens when the filters change,
+   * or on a timer while the list is filtered on presence. Otherwise we just
+   * re-check which rows are present, which is what keeps a row from staying
+   * greyed out after a seek brings its unit back.
+   */
   update(now) {
     const r = this.replay;
     if (!r) return;
     const activeOnly = this.activeOnlyEl.checked;
-    if (!this.dirty && (!activeOnly || now - this.lastBuild < 400)) return;
+    if (!this.dirty && !(activeOnly && now - this.lastBuild >= REBUILD_INTERVAL)) {
+      if (now - this.lastState >= STATE_INTERVAL) this.refreshState(now);
+      return;
+    }
     this.dirty = false;
     this.lastBuild = now;
+    this.lastState = now;
 
     const kinds = GROUPS[this.groupEl.value] || null;
     const allow = new Uint8Array(KIND_COUNT);
@@ -77,15 +94,22 @@ export class ObjectList {
         if (hay.indexOf(q) < 0) continue;
       }
       found.push(i);
-      if (found.length > MAX_ROWS * 4) break;
+      if (found.length > SCAN_LIMIT) break;
     }
 
-    found.sort((x, y) => {
-      const ax = r.isActive(x) ? 0 : 1, ay = r.isActive(y) ? 0 : 1;
-      if (ax !== ay) return ax - ay;
-      if (a.kind[x] !== a.kind[y]) return a.kind[x] - a.kind[y];
-      return r.label(x).localeCompare(r.label(y));
-    });
+    if (activeOnly) {
+      // everything here is present right now, so group it by type and name
+      found.sort((x, y) => {
+        if (a.kind[x] !== a.kind[y]) return a.kind[x] - a.kind[y];
+        const byLabel = r.label(x).localeCompare(r.label(y));
+        if (byLabel !== 0) return byLabel;
+        return a.t0[x] - a.t0[y];
+      });
+    } else {
+      // the whole recording: chronological reads as a roster of the mission,
+      // and puts a pilot's successive lives in the order they were flown
+      found.sort((x, y) => (a.t0[x] - a.t0[y]) || r.label(x).localeCompare(r.label(y)));
+    }
 
     const shown = found.slice(0, MAX_ROWS);
     this.countEl.textContent = found.length > shown.length
@@ -95,11 +119,21 @@ export class ObjectList {
     while (this.rows.length < shown.length) {
       const el = document.createElement("div");
       el.className = "obj-row";
-      el.innerHTML = '<i class="dot"></i><span class="nm"></span><span class="sub"></span>';
+      el.innerHTML =
+        '<i class="dot"></i>' +
+        '<span class="nm"><span class="who"></span><span class="what"></span></span>' +
+        '<span class="sub"></span>';
       this.host.appendChild(el);
-      this.rows.push({ el, i: -1, dot: el.querySelector(".dot"), nm: el.querySelector(".nm"), sub: el.querySelector(".sub") });
+      this.rows.push({
+        el, i: -1, gone: false,
+        dot: el.querySelector(".dot"),
+        who: el.querySelector(".who"),
+        what: el.querySelector(".what"),
+        sub: el.querySelector(".sub"),
+      });
     }
     for (let k = shown.length; k < this.rows.length; k++) this.rows[k].el.style.display = "none";
+    this.shownCount = shown.length;
 
     for (let k = 0; k < shown.length; k++) {
       const i = shown[k];
@@ -108,10 +142,29 @@ export class ObjectList {
       row.i = i;
       row.el.dataset.i = String(i);
       row.el.classList.toggle("selected", i === this.selected);
-      row.el.classList.toggle("gone", !r.isActive(i));
+      row.gone = !r.isActive(i);
+      row.el.classList.toggle("gone", row.gone);
       row.dot.style.background = "#" + colorOf(r.color(i)).toString(16).padStart(6, "0");
-      row.nm.textContent = r.pilot(i) || r.name(i) || r.hexId(i);
-      row.sub.textContent = `${r.name(i) || KIND_NAMES[a.kind[i]]}`;
+      const pilot = r.pilot(i);
+      const name = r.name(i);
+      row.who.textContent = pilot || name || r.hexId(i);
+      row.what.textContent = `(${pilot && name ? name : KIND_NAMES[a.kind[i]]})`;
+      // when this one appeared - the only way to tell several lives of the
+      // same pilot apart, and what clicking a departed unit will seek to
+      row.sub.textContent = fmt(a.t0[i]);
+    }
+  }
+
+  /** Re-check presence for the rows already on screen. Cheap: no re-filtering. */
+  refreshState(now) {
+    this.lastState = now;
+    const r = this.replay;
+    for (let k = 0; k < this.shownCount; k++) {
+      const row = this.rows[k];
+      const gone = !r.isActive(row.i);
+      if (gone === row.gone) continue;
+      row.gone = gone;
+      row.el.classList.toggle("gone", gone);
     }
   }
 }

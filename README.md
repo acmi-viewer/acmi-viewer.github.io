@@ -60,6 +60,16 @@ Hovering a unit rings it and shows its name, type, altitude and speed — no cli
 needed. Clicking selects it, without moving the camera at all; double-clicking selects
 and follows.
 
+The object list shows `pilot (type)` and the time the unit appeared. Clicking a row
+selects, centres and follows it; if that unit is not present at the playhead, the
+recording seeks to the moment it appears first. So a player who died and respawned four
+times is four separate rows — because that is what the recording says — and any of those
+lives is one click away rather than a hunt along the timeline.
+
+Untick **Present now** to browse the whole recording, which switches the list to
+chronological order: a roster of the mission as it unfolded. With **Present now** on it
+groups by type and name instead, since everything listed is happening right now.
+
 The arrow keys skip in units of *playback* rather than recording time, so a press is
 always the same 5 seconds of watching: 5 s of recording at 1×, 40 s at 8×, 320 s at 64×.
 `,` and `.` stay a fixed one second when you need to inch along.
@@ -152,6 +162,14 @@ penalty, so they only win when nothing else is near the cursor.
 It is also cheaper: one projection per active object (~1,700) instead of a BVH walk plus
 an `computeBoundingSphere()` over every instance, which is what makes running it every
 frame for hover affordable.
+
+### The object list
+
+Plain DOM over a pooled row set, capped at 1000 rows — enough for every aircraft in a
+six hour recording (449 here), with a count when a broader filter truncates. Rebuilding
+is split from refreshing: a full filter-and-sort only runs when you change the filters
+(10 ms at 1000 rows), while a cheap pass re-checks which rows are still present several
+times a second (0.008 ms). Row count has no measurable effect on frame time.
 
 ## Notes on the format
 

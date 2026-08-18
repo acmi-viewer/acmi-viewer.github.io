@@ -67,7 +67,17 @@ const objectList = new ObjectList(els.objList, {
   activeOnly: els.objActive,
   group: els.objGroup,
   count: els.objCount,
-}, (i) => { select(i); viewer.centerOn(i); });
+}, (i) => {
+  // A departed unit still has a track: jump to the moment it appears so
+  // clicking a past life actually shows you that life.
+  if (replay && !replay.isActive(i) && replay.a.count[i] > 0) {
+    player.seek(replay.a.t0[i]);
+    replay.seek(player.time); // make it live now, so centring has a position
+  }
+  els.optFollow.checked = true; // picking from the list means "watch this one"
+  select(i);
+  viewer.centerOn(i);
+});
 
 // --- layer toggles ----------------------------------------------------------
 
@@ -436,6 +446,8 @@ resize();
 // Handle for the console and for automated checks.
 window.acmi = {
   viewer,
+  objectList,
+  inspector,
   load,
   select,
   get replay() { return replay; },

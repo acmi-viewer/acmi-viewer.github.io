@@ -196,8 +196,22 @@ select { flex: 0 0 108px; }
 .obj-row.selected { background: var(--accent-dim); border-left-color: var(--accent); }
 .obj-row.gone { opacity: 0.42; }
 .obj-row .dot { width: 8px; height: 8px; border-radius: 50%; background: #888; }
-.obj-row .nm { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.obj-row .sub { color: var(--muted); font-size: 11px; white-space: nowrap; }
+.obj-row .nm { display: flex; align-items: baseline; gap: 5px; overflow: hidden; }
+.obj-row .who { flex: 0 1 auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.obj-row .what {
+  flex: 0 1 auto;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--muted);
+  font-size: 11px;
+}
+.obj-row .sub {
+  color: var(--muted);
+  font: 11px/1 ui-monospace, Menlo, Consolas, monospace;
+  white-space: nowrap;
+}
+.obj-row.gone .sub { color: var(--accent); }
 
 .layers { padding: 8px 10px; display: grid; grid-template-columns: 1fr 1fr; gap: 4px 8px; }
 .layers .chk { font-size: 12px; }

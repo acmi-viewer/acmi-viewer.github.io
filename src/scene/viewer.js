@@ -351,7 +351,7 @@ export class Viewer {
   /** Centre on an object, if it is present at the current time. */
   centerOn(i) {
     const r = this.replay;
-    if (!r || i < 0 || !r.isActive(i)) return false;
+    if (!r || i < 0 || !r.isActive(i) || r.a.count[i] === 0) return false;
     const s = r.slot(i);
     this.centerOnPoint(r.sx[s], r.sy[s], r.sz[s]);
     this.controls.update();
