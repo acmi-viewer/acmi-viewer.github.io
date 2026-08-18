@@ -5,6 +5,10 @@ Handles full-length multiplayer server recordings — the sample here is 6 hours
 objects and 4.4 million position samples — with seeking that stays sub-millisecond
 wherever you drop the playhead.
 
+It also stitches many recordings into one **timeline** — a server's whole week,
+restarts and all — chunked into pieces that stream on demand, so a multi-day
+playhead opens in about a second.
+
 No build step, no `node_modules`. Plain ES modules served by a small Deno static server.
 
 ## Running
@@ -13,9 +17,11 @@ No build step, no `node_modules`. Plain ES modules served by a small Deno static
 deno task serve            # or: deno run --allow-net --allow-read server.js
 ```
 
-Then open <http://127.0.0.1:8080/>. Anything in `data/` is offered on the start screen;
-you can also drag a file onto the page or use **Open…**. Plain-text `.acmi`,
-Tacview's zipped `.zip.acmi`, and gzip are all read directly — nothing is unpacked to disk.
+Then open <http://127.0.0.1:8080/>. The start screen has three tabs: open a single
+recording, open a timeline, or build one. Anything in `data/` is offered, and any
+`manifest.json` under it is discovered as a timeline; you can also drag a file onto
+the page or use **Open…**. Plain-text `.acmi`, Tacview's zipped `.zip.acmi`, and
+gzip are all read directly — nothing is unpacked to disk.
 
 `--port` and `--root` override the defaults.
 
@@ -28,6 +34,7 @@ Tacview's zipped `.zip.acmi`, and gzip are all read directly — nothing is unpa
 | `,` `.` | step exactly one second |
 | `-` `+` | playback speed, 0.1× to 128× |
 | `Home` `End` | jump to start / end |
+| `[` `]` | widen / narrow the scrubber window (timelines) |
 | `F` | follow the selected unit |
 | `Z` | close in on the selected unit |
 | `L` `G` `T` `C` | labels / grid / trails / altitude curtain |
@@ -83,17 +90,152 @@ Drag the timeline to scrub; the histogram behind it shows aircraft (blue), weapo
 (orange) and ground units (grey) over time, so busy periods are easy to find. Scroll
 over it to nudge time.
 
+## Timelines: many recordings, one continuous playhead
+
+A DCS server restarts every few hours, so a week of flying arrives as a pile of
+six-hour recordings with gaps between them. A **timeline** stitches those into
+one playhead: chunks are fetched on demand as you scrub, the way a video player
+streams, so days of recording open in about a second and a seek anywhere costs a
+few hundred milliseconds.
+
+Chunks are ordinary `.acmi` files. Each one repeats the header and opens with a
+keyframe restating every live object in full, so it stands alone — you can open a
+single chunk in this viewer or in Tacview. Nothing is stored in a private binary
+format, and the chunker is the only thing that has to understand the seams.
+
+### Building one
+
+From the command line:
+
+```sh
+deno task chunk --out data/timeline data/*.acmi
+```
+
+Wildcards are expanded by the tool itself, so this is the same on PowerShell,
+cmd and a POSIX shell.
+
+Recordings are routed by map, so a folder holding two servers sorts itself into
+two timelines without being told which is which. Options:
+
+| | |
+|---|---|
+| `--out DIR` | where timelines are written (default `data/timeline`) |
+| `--chunk SECONDS` | length of one chunk (default 300) |
+| `--max-minutes N` | take only the first N minutes of each recording |
+| `--base URL` | URL prefix for chunk paths in the manifest |
+| `--no-compress` | write plain `.acmi` instead of `.acmi.gz` |
+| `--dry-run` | report what would be produced, write nothing |
+
+Running it again appends: recordings already in the manifest are skipped, and a
+new one is slotted onto the wall clock wherever it belongs, even if it predates
+everything already there.
+
+The **Build a timeline** tab does the same job in the browser, writing into a
+folder you pick. It needs the File System Access API, so Chrome or Edge; the
+chunking runs in a worker, so the page stays responsive.
+
+### Where the chunks live
+
+The manifest addresses chunks by URL. Leave `base` empty and they resolve
+relative to the manifest, which is what the local server does. Set `--base` to an
+absolute URL and the manifest can be served from anywhere while the chunks sit on
+object storage or a CDN — the only requirement is CORS on the chunk host.
+
+### Moving around a week of recording
+
+One bar covering seven days gives you about eight seconds per pixel, which is
+useless for finding a merge, so the transport splits in two:
+
+* the **overview** strip spans the whole timeline, drawing each recording as a
+  block, downtime as a gap, and the main scrubber's span as a viewport box —
+  drag the box to travel days, or click anywhere to jump there;
+* the **main scrubber** covers that window — six hours by default, zoomable from
+  a minute to three days with `[` and `]`, the wheel, or the `window` buttons.
+  It follows the playhead as you play.
+
+Scrubbing into dead air between recordings steps over it in whichever direction
+you were travelling, so you never sit on nothing.
+
+### Finding a person
+
+The manifest carries a pilot index: every sortie flown, with its callsign,
+airframe, coalition and times. Tick **Whole timeline** in the object panel and
+the list searches that index instead of the chunk in memory — a callsign is found
+across days of recording without a single chunk being downloaded. Picking a
+sortie travels to it and selects that aircraft once its chunk arrives.
+
+Object ids are unique across the whole timeline, so a selection survives every
+chunk boundary: the unit you are following stays followed as the pieces change
+underneath it.
+
+### Sharing a moment
+
+`#timeline=<manifest url>&t=<seconds>` opens a timeline at a moment, and
+`#recording=<acmi url>` opens a single file. Both work as links.
+
+### Manifest
+
+One JSON file per timeline. Times are absolute seconds since the Unix epoch,
+taken from each recording's `RecordingTime`, which is why adding an older
+recording is still a pure append.
+
+```
+world          reference lat/lon plus the shared scene origin
+bounds         over every recording, so the world sizes once
+maxAlive       peak concurrent objects per kind, for instance capacity
+segments       one per source recording: name, wall clock, span
+chunks         t0, t1, url, size, object count, activity samples
+pilots         callsign -> sorties [t0, t1, id, unit, group, coalition, colour]
+```
+
+`maxAlive` and `bounds` being timeline-wide is what lets a chunk boundary cost
+nothing: the GPU buffers are sized once for the busiest moment anywhere in the
+timeline and never reallocated.
+
+### Why it stays fast
+
+Per-frame cost is set by how many objects are alive, not by how long the
+recording is, so a week-long timeline renders exactly as fast as a single
+mission. A chunk boundary reuses the backwards-seek path — one linear pass to
+rebuild the active set — and only the per-object colour caches are rebuilt.
+Everything downstream keeps its binding to the same `Replay` object.
+
+The store keeps a handful of chunks resident around the playhead and prefetches
+further ahead when playback is fast, since at 64× a five-minute chunk lasts five
+seconds. Chunks are parsed in a pool of workers, so a prefetch never blocks the
+load you are waiting on.
+
+### Checking it
+
+```sh
+deno task verify        data/timeline/<name>/manifest.json
+deno task test-timeline data/timeline/<name>/manifest.json
+deno task compare       data/timeline/<name>/manifest.json <original.acmi> [minutes]
+```
+
+`verify` checks every chunk stands alone and that objects carry across seams.
+`test-timeline` drives the multi-chunk runtime headlessly: chunk switching, gap
+skipping in both directions, identity across chunks, and continuity of motion.
+`compare` is the strong one — it evaluates the chunked timeline and the original
+recording at the same instants and compares the whole world state, matching
+positions as a multiset so it needs no id mapping to trust. On the sample
+recording that is 165,578 position comparisons with a worst deviation of 44 mm,
+which is the rounding of `lon`/`lat` to 1e-7 degrees in the keyframe.
+
 ## How it is put together
 
 ```
 server.js              static file server with range support (Deno)
+tools/chunk.js         CLI: recordings -> chunked timeline + manifest
 index.html, src/style.css
 src/parser/acmi.js     streaming ACMI parser -> packed typed arrays
 src/parser/worker.js   fetch/decompress/parse off the main thread
 src/replay.js          the recording plus time evaluation and the active set
 src/player.js          playback clock
 src/scene/*            renderer, world, instanced entities, trails
-src/ui/*               timeline scrubber, object list, inspector
+src/chunk/*            ACMI -> chunked ACMI transcoder, manifest builder
+src/timeline/*         manifest index, chunk store, session
+src/ui/*               scrubbers, object list, inspector, build tab
 vendor/                three.js and fflate, vendored as ES modules
 ```
 

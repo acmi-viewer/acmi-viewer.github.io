@@ -148,6 +148,20 @@ export class Entities {
     this.hovered = -1;
   }
 
+  /**
+   * The replay swapped to a different chunk of the same timeline. Instance
+   * capacity was sized for the whole timeline so the GPU buffers stay put;
+   * only the per-object colour cache has to be rebuilt.
+   */
+  rebind() {
+    if (this.objColors.length < this.replay.n * 3) {
+      this.objColors = new Float32Array(this.replay.n * 3);
+    }
+    this.cacheColors();
+    this.selected = -1;
+    this.hovered = -1;
+  }
+
   cacheColors() {
     const r = this.replay;
     const c = new THREE.Color();

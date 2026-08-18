@@ -14,30 +14,29 @@ const DEG2M = 111319.4907932736;
 const RAD2DEG = 180 / Math.PI;
 
 export class Replay {
-  constructor(meta, strings, arrays) {
-    this.meta = meta;
-    this.strings = strings;
-    this.a = arrays;
-    this.n = arrays.kind.length;
-    this.duration = meta.duration || 0;
-
-    this.time = -1;
-
-    // objects ordered by spawn time
-    const order = new Uint32Array(this.n);
-    for (let i = 0; i < this.n; i++) order[i] = i;
-    const t0 = arrays.t0;
-    this.bySpawn = Uint32Array.from(Array.from(order).sort((x, y) => t0[x] - t0[y]));
-    this.spawnPtr = 0;
-
-    this.cursor = new Int32Array(this.n);
-    this.slotOf = new Int32Array(this.n).fill(-1);
-
-    const cap = Math.max(1024, Math.min(this.n, 1 << 16));
-    this.active = new Uint32Array(cap);
+  /**
+   * @param {object} meta
+   * @param {string[]} strings
+   * @param {object} arrays
+   * @param {{globalMeta?:object}} [opts] `globalMeta` carries timeline-wide
+   *   bounds and peak-alive counts, so a chunk of a longer recording sizes its
+   *   world and its GPU buffers for the whole timeline rather than for itself.
+   */
+  constructor(meta, strings, arrays, opts = {}) {
+    this.globalMeta = opts.globalMeta || null;
+    this.chunkListeners = [];
+    this.slotCap = 0;
+    this.active = new Uint32Array(0);
     this.activeCount = 0;
+    this.setChunk(meta, strings, arrays);
+  }
 
-    // evaluated state, parallel to `active`
+  /** Called after the backing chunk is swapped, so caches can be rebuilt. */
+  onChunkChange(fn) { this.chunkListeners.push(fn); }
+
+  allocSlots(cap) {
+    this.slotCap = cap;
+    this.active = new Uint32Array(cap);
     this.sx = new Float32Array(cap);
     this.sy = new Float32Array(cap);
     this.sz = new Float32Array(cap);
@@ -47,8 +46,62 @@ export class Replay {
     this.svx = new Float32Array(cap);
     this.svy = new Float32Array(cap);
     this.svz = new Float32Array(cap);
+  }
+
+  /**
+   * Point this replay at a different chunk of the same timeline. Everything
+   * downstream - the scene, the object list, the inspector - keeps its
+   * reference to this object, so a chunk boundary costs one rebuild of the
+   * per-object bookkeeping rather than a teardown of the whole viewer.
+   */
+  setChunk(meta, strings, arrays) {
+    if (this.globalMeta) {
+      meta = Object.assign({}, meta, {
+        bounds: this.globalMeta.bounds || meta.bounds,
+        maxAlive: this.globalMeta.maxAlive || meta.maxAlive,
+      });
+    }
+    this.meta = meta;
+    this.strings = strings;
+    this.a = arrays;
+    this.n = arrays.kind.length;
+    this.duration = meta.duration || 0;
+
+    this.time = -1;
+
+    // objects ordered by spawn time
+    const t0 = arrays.t0;
+    const order = new Array(this.n);
+    for (let i = 0; i < this.n; i++) order[i] = i;
+    order.sort((x, y) => t0[x] - t0[y]);
+    this.bySpawn = Uint32Array.from(order);
+    this.spawnPtr = 0;
+
+    this.cursor = new Int32Array(this.n);
+    this.slotOf = new Int32Array(this.n).fill(-1);
+    this.byId = null; // objId -> index, built on demand
+
+    const need = Math.max(1024, Math.min(this.n, 1 << 16));
+    if (need > this.slotCap) this.allocSlots(need);
+    this.activeCount = 0;
 
     this.referenceEpoch = Date.parse(meta.referenceTime || "") || null;
+    for (const fn of this.chunkListeners) fn(this);
+  }
+
+  /**
+   * Index of the object carrying this global id, or -1. Ids are handed out by
+   * the chunker and stay the same across every chunk an object lives in, which
+   * is what carries a selection over a chunk boundary.
+   */
+  indexOfId(id) {
+    if (!this.byId) {
+      this.byId = new Map();
+      const oid = this.a.objId;
+      for (let i = 0; i < this.n; i++) this.byId.set(oid[i], i);
+    }
+    const v = this.byId.get(id);
+    return v === undefined ? -1 : v;
   }
 
   // --- object metadata ------------------------------------------------------
@@ -75,6 +128,7 @@ export class Replay {
     this.sx = g(this.sx); this.sy = g(this.sy); this.sz = g(this.sz);
     this.syaw = g(this.syaw); this.spitch = g(this.spitch); this.sroll = g(this.sroll);
     this.svx = g(this.svx); this.svy = g(this.svy); this.svz = g(this.svz);
+    this.slotCap = cap;
   }
 
   addActive(i) {

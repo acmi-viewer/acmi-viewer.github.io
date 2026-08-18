@@ -72,15 +72,9 @@ export class Trails {
     this.curtainMesh.renderOrder = 4;
     scene.add(this.curtainMesh);
 
-    // per-object colour, resolved once
-    this.rgb = new Float32Array(replay.n * 3);
-    const c = new THREE.Color();
-    for (let i = 0; i < replay.n; i++) {
-      c.setHex(colorOf(replay.color(i)));
-      this.rgb[i * 3] = c.r;
-      this.rgb[i * 3 + 1] = c.g;
-      this.rgb[i * 3 + 2] = c.b;
-    }
+    // per-object colour, resolved once per chunk
+    this.rgb = new Float32Array(0);
+    this.rebind();
 
     this.window = 90; // seconds of history
     this.enabled = true;
@@ -91,6 +85,20 @@ export class Trails {
   }
 
   setWindow(seconds) { this.window = seconds; }
+
+  /** Rebuild the colour table after the replay swapped chunks. */
+  rebind() {
+    const r = this.replay;
+    if (this.rgb.length < r.n * 3) this.rgb = new Float32Array(r.n * 3);
+    const c = new THREE.Color();
+    for (let i = 0; i < r.n; i++) {
+      c.setHex(colorOf(r.color(i)));
+      this.rgb[i * 3] = c.r;
+      this.rgb[i * 3 + 1] = c.g;
+      this.rgb[i * 3 + 2] = c.b;
+    }
+    this.selected = -1;
+  }
 
   wants(i, kind) {
     if (i === this.selected) return true;

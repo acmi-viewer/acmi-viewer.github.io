@@ -40,6 +40,7 @@
         <option value="all">All</option>
       </select>
       <label class="chk"><input id="objActive" type="checkbox" checked><span>Present now</span></label>
+      <label class="chk" id="objAllTimeWrap" hidden><input id="objAllTime" type="checkbox"><span>Whole timeline</span></label>
     </div>
   </div>
   <div id="objList" class="obj-list"></div>
@@ -80,6 +81,10 @@
 </aside>
 
 <footer id="transport">
+  <div id="overviewWrap" hidden>
+    <canvas id="overview"></canvas>
+    <div class="ovlabel">whole timeline — drag the box, or click to jump</div>
+  </div>
   <canvas id="timeline"></canvas>
   <div class="tbar">
     <button id="btnPlay" class="btn play" title="Play / pause (Space)">▶</button>
@@ -90,7 +95,15 @@
       <span id="speedVal">1×</span>
       <button id="btnFaster" class="btn tiny" title="Faster (+)">+</button>
     </div>
+    <div class="zoomsel" id="zoomWrap" hidden>
+      <span class="lbl">window</span>
+      <button id="btnZoomOut" class="btn tiny" title="Show more time ([)">−</button>
+      <span id="zoomVal">6 h</span>
+      <button id="btnZoomIn" class="btn tiny" title="Show less time (])">+</button>
+    </div>
     <div class="spacer"></div>
+    <div id="buffering" class="buffering" hidden><span class="spin"></span><span id="bufferText">buffering…</span></div>
+    <div id="segLabel" class="seglabel"></div>
     <div class="clock">
       <span id="clockMission" class="mission">--:--:--</span>
       <span id="clockElapsed" class="elapsed">00:00:00 / 00:00:00</span>
@@ -103,13 +116,80 @@
     <h1>ACMI Viewer</h1>
     <p class="lead">Tacview <code>.acmi</code> flight recordings, rendered in the browser.</p>
 
-    <div id="recordings" class="recordings"><div class="muted">Looking for recordings…</div></div>
+    <div class="tabs" id="tabs">
+      <button class="tab on" data-tab="single">Open a recording</button>
+      <button class="tab" data-tab="timeline">Open a timeline</button>
+      <button class="tab" data-tab="build">Build a timeline</button>
+    </div>
 
-    <label class="dropzone" id="dropzone">
-      <input type="file" id="fileInput" accept=".acmi,.zip,.txt" hidden>
-      <strong>Drop a .acmi file here</strong>
-      <span>or click to browse — plain text, .zip.acmi and gzip all work</span>
-    </label>
+    <section class="tabpane on" data-pane="single">
+      <p class="hint">One recording, loaded whole. Best for a single mission.</p>
+      <div id="recordings" class="recordings"><div class="muted">Looking for recordings…</div></div>
+      <label class="dropzone" id="dropzone">
+        <input type="file" id="fileInput" accept=".acmi,.zip,.txt" hidden>
+        <strong>Drop a .acmi file here</strong>
+        <span>or click to browse — plain text, .zip.acmi and gzip all work</span>
+      </label>
+    </section>
+
+    <section class="tabpane" data-pane="timeline">
+      <p class="hint">
+        A manifest stitches many recordings into one continuous timeline and
+        streams the pieces on demand, so days of flying open in seconds.
+      </p>
+      <div id="manifests" class="recordings"><div class="muted">Looking for timelines…</div></div>
+      <div class="row urlrow">
+        <input id="manifestUrl" type="url" placeholder="https://example.com/timeline/manifest.json" autocomplete="off">
+        <button id="btnOpenManifest" class="btn">Open</button>
+      </div>
+      <label class="dropzone slim" id="manifestDrop">
+        <input type="file" id="manifestInput" accept=".json,application/json" hidden>
+        <strong>…or drop a manifest.json here</strong>
+        <span>chunks are fetched from wherever the manifest points</span>
+      </label>
+    </section>
+
+    <section class="tabpane" data-pane="build">
+      <p class="hint">
+        Chunk whole recordings into a timeline. Each chunk is a valid
+        <code>.acmi</code> in its own right, so the output stays readable and
+        opens in Tacview. Recordings are placed on the wall clock by their
+        <code>RecordingTime</code>, so restarts and gaps land where they belong.
+      </p>
+      <div class="buildgrid">
+        <button id="btnPickDir" class="btn wide">Choose output folder…</button>
+        <div id="dirLabel" class="muted">no folder chosen</div>
+        <label class="dropzone slim" id="buildDrop">
+          <input type="file" id="buildInput" accept=".acmi,.zip,.txt" multiple hidden>
+          <strong>Pick the .acmi recordings</strong>
+          <span>drop them here, or click to browse — several at once is fine</span>
+        </label>
+        <div id="buildList" class="buildlist muted">nothing selected</div>
+        <div class="row">
+          <label class="field"><span>chunk length</span>
+            <select id="buildChunk">
+              <option value="120">2 min</option>
+              <option value="300" selected>5 min</option>
+              <option value="600">10 min</option>
+              <option value="900">15 min</option>
+            </select>
+          </label>
+          <label class="field"><span>limit per file</span>
+            <select id="buildLimit">
+              <option value="0" selected>whole recording</option>
+              <option value="10">first 10 min</option>
+              <option value="30">first 30 min</option>
+              <option value="60">first 60 min</option>
+            </select>
+          </label>
+        </div>
+        <label class="field wide"><span>base URL for chunks (optional)</span>
+          <input id="buildBase" type="url" placeholder="leave empty to keep chunks beside the manifest">
+        </label>
+        <button id="btnBuild" class="btn primary wide" disabled>Build timeline</button>
+      </div>
+      <div id="buildLog" class="buildlog" hidden></div>
+    </section>
 
     <div id="progress" class="progress" hidden>
       <div class="bar"><div id="progressFill"></div></div>

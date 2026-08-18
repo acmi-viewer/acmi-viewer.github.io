@@ -18,13 +18,20 @@ const STATE_INTERVAL = 150; // ms between cheap present/absent refreshes
 const REBUILD_INTERVAL = 400; // ms between full rebuilds while filtering on presence
 
 export class ObjectList {
-  constructor(host, { search, activeOnly, group, count }, onSelect) {
+  constructor(host, { search, activeOnly, group, count, allTime }, onSelect, onSelectSortie) {
     this.host = host;
     this.searchEl = search;
     this.activeOnlyEl = activeOnly;
     this.groupEl = group;
     this.countEl = count;
+    this.allTimeEl = allTime || null;
     this.onSelect = onSelect;
+    this.onSelectSortie = onSelectSortie || null;
+    // when set, "whole timeline" searches the manifest's pilot index instead of
+    // the chunk in memory, so a callsign can be found across days of recording
+    this.timeline = null;
+    this.timeBase = 0;
+    this.sorties = null;
     this.replay = null;
     this.selected = -1;
     this.rows = [];
@@ -37,12 +44,35 @@ export class ObjectList {
     search.addEventListener("input", mark);
     activeOnly.addEventListener("change", mark);
     group.addEventListener("change", mark);
+    if (this.allTimeEl) this.allTimeEl.addEventListener("change", mark);
 
     host.addEventListener("click", (e) => {
       const row = e.target.closest(".obj-row");
       if (!row) return;
+      if (this.sorties && row.dataset.s !== undefined) {
+        const s = this.sorties[Number(row.dataset.s)];
+        if (s && this.onSelectSortie) this.onSelectSortie(s);
+        return;
+      }
       this.onSelect(Number(row.dataset.i));
     });
+  }
+
+  /** Manifest index for whole-timeline search, or null for a single file. */
+  setTimeline(index) {
+    this.timeline = index;
+    this.dirty = true;
+  }
+
+  /** Seconds to add to this chunk's local times to get timeline time. */
+  setTimeBase(t) {
+    if (this.timeBase === t) return;
+    this.timeBase = t;
+    this.dirty = true;
+  }
+
+  get wholeTimeline() {
+    return !!(this.timeline && this.allTimeEl && this.allTimeEl.checked);
   }
 
   setReplay(r) {
@@ -77,6 +107,9 @@ export class ObjectList {
     this.lastBuild = now;
     this.lastState = now;
 
+    if (this.wholeTimeline) { this.buildSorties(); return; }
+    this.sorties = null;
+
     const kinds = GROUPS[this.groupEl.value] || null;
     const allow = new Uint8Array(KIND_COUNT);
     if (kinds) for (const k of kinds) allow[k] = 1;
@@ -108,7 +141,7 @@ export class ObjectList {
     } else {
       // the whole recording: chronological reads as a roster of the mission,
       // and puts a pilot's successive lives in the order they were flown
-      found.sort((x, y) => (a.t0[x] - a.t0[y]) || r.label(x).localeCompare(r.label(y)));
+      found.sort((x, y) => (firstSeen(a, x) - firstSeen(a, y)) || r.label(x).localeCompare(r.label(y)));
     }
 
     const shown = found.slice(0, MAX_ROWS);
@@ -141,6 +174,7 @@ export class ObjectList {
       row.el.style.display = "";
       row.i = i;
       row.el.dataset.i = String(i);
+      delete row.el.dataset.s;
       row.el.classList.toggle("selected", i === this.selected);
       row.gone = !r.isActive(i);
       row.el.classList.toggle("gone", row.gone);
@@ -151,7 +185,57 @@ export class ObjectList {
       row.what.textContent = `(${pilot && name ? name : KIND_NAMES[a.kind[i]]})`;
       // when this one appeared - the only way to tell several lives of the
       // same pilot apart, and what clicking a departed unit will seek to
-      row.sub.textContent = fmt(a.t0[i]);
+      row.sub.textContent = fmt(firstSeen(a, i) + this.timeBase);
+    }
+  }
+
+  /**
+   * Whole-timeline mode: one row per sortie straight out of the manifest.
+   * No chunk needs to be loaded for this, which is the point - finding
+   * yourself in a week of recording should not cost a gigabyte of downloads.
+   */
+  buildSorties() {
+    const q = this.searchEl.value.trim();
+    const list = this.timeline.searchSorties(q, MAX_ROWS);
+    this.sorties = list;
+
+    this.countEl.textContent = list.length >= MAX_ROWS
+      ? `${MAX_ROWS}+ sorties`
+      : `${list.length} sortie${list.length === 1 ? "" : "s"}`;
+
+    while (this.rows.length < list.length) {
+      const el = document.createElement("div");
+      el.className = "obj-row";
+      el.innerHTML =
+        '<i class="dot"></i>' +
+        '<span class="nm"><span class="who"></span><span class="what"></span></span>' +
+        '<span class="sub"></span>';
+      this.host.appendChild(el);
+      this.rows.push({
+        el, i: -1, gone: false,
+        dot: el.querySelector(".dot"),
+        who: el.querySelector(".who"),
+        what: el.querySelector(".what"),
+        sub: el.querySelector(".sub"),
+      });
+    }
+    for (let k = list.length; k < this.rows.length; k++) this.rows[k].el.style.display = "none";
+    this.shownCount = 0; // presence has no meaning here
+
+    for (let k = 0; k < list.length; k++) {
+      const s = list[k];
+      const row = this.rows[k];
+      row.el.style.display = "";
+      row.i = -1;
+      row.el.dataset.s = String(k);
+      delete row.el.dataset.i;
+      row.el.classList.remove("selected", "gone");
+      row.dot.style.background = "#" + colorOf(s.color).toString(16).padStart(6, "0");
+      row.who.textContent = s.pilot;
+      row.what.textContent = `(${s.unit || "?"})`;
+      const d = this.timeline.dateAt(s.t0);
+      const mins = Math.max(1, Math.round((s.t1 - s.t0) / 60));
+      row.sub.textContent = `${stamp(d)} · ${mins}m`;
     }
   }
 
@@ -173,6 +257,7 @@ export class Inspector {
   constructor(host) {
     this.host = host;
     this.replay = null;
+    this.timeBase = 0;
     this.index = -1;
     this.last = 0;
     this.fields = {};
@@ -194,6 +279,9 @@ export class Inspector {
   }
 
   setReplay(r) { this.replay = r; this.index = -1; }
+
+  /** Seconds to add to chunk-local times when showing them. */
+  setTimeBase(t) { this.timeBase = t; }
 
   select(i) {
     this.index = i;
@@ -233,7 +321,8 @@ export class Inspector {
       this.fields.hdg.textContent = "—";
       this.fields.att.textContent = "—";
       this.fields.pos.textContent = "—";
-      this.fields.life.textContent = `${fmt(r.a.t0[i])} – ${fmt(r.a.tEnd[i])} (not present)`;
+      this.fields.life.textContent =
+        `${fmt(firstSeen(r.a, i) + this.timeBase)} – ${fmt(r.a.tEnd[i] + this.timeBase)} (not present)`;
       return;
     }
     const s = r.slot(i);
@@ -254,8 +343,28 @@ export class Inspector {
       : "—";
     const ll = r.toLatLon(r.sx[s], r.sz[s]);
     this.fields.pos.textContent = `${ll.lat.toFixed(4)}°, ${ll.lon.toFixed(4)}°`;
-    this.fields.life.textContent = `${fmt(r.a.t0[i])} – ${fmt(r.a.tEnd[i])}`;
+    this.fields.life.textContent =
+      `${fmt(firstSeen(r.a, i) + this.timeBase)} – ${fmt(r.a.tEnd[i] + this.timeBase)}`;
   }
+}
+
+/**
+ * When an object first appeared. Inside a chunk that is a slice of something
+ * longer, `t0` is only when it appeared *in this chunk*, so anything alive at
+ * the cut would otherwise claim to have spawned there; the chunker records the
+ * real time and the parser carries it through as `tFirst`.
+ */
+function firstSeen(a, i) {
+  return a.tFirst ? a.tFirst[i] : a.t0[i];
+}
+
+const DAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+
+/** Wall-clock stamp for a sortie row. */
+function stamp(d) {
+  if (!d) return "";
+  const p = (n) => String(n).padStart(2, "0");
+  return `${DAYS[d.getUTCDay()]} ${p(d.getUTCHours())}:${p(d.getUTCMinutes())}`;
 }
 
 function fmt(t) {

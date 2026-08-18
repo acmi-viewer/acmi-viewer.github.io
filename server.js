@@ -55,9 +55,48 @@ async function dataIndex() {
       if (!e.isFile) continue;
       if (!/\.(acmi|zip|txt)$/i.test(e.name)) continue;
       const st = await Deno.stat(`${ROOT}/data/${e.name}`);
-      out.push({ name: e.name, size: st.size, url: `/data/${encodeURIComponent(e.name)}` });
+      out.push({ name: e.name, size: st.size, url: `data/${encodeURIComponent(e.name)}` });
     }
   } catch { /* no data dir */ }
+  out.sort((a, b) => a.name.localeCompare(b.name));
+  return out;
+}
+
+/** Any manifest.json under data/, up to three levels down. */
+async function timelineIndex() {
+  const out = [];
+  async function walk(rel, depth) {
+    let entries;
+    try {
+      entries = [];
+      for await (const e of Deno.readDir(`${ROOT}/${rel}`)) entries.push(e);
+    } catch {
+      return;
+    }
+    for (const e of entries) {
+      const child = `${rel}/${e.name}`;
+      if (e.isFile && e.name === "manifest.json") {
+        try {
+          const m = JSON.parse(await Deno.readTextFile(`${ROOT}/${child}`));
+          if (m && m.format === "acmi-timeline") {
+            const first = m.chunks?.[0], last = m.chunks?.[m.chunks.length - 1];
+            out.push({
+              name: m.title || rel,
+              url: child.split("/").map(encodeURIComponent).join("/"),
+              segments: m.segments?.length || 0,
+              chunks: m.chunks?.length || 0,
+              pilots: m.pilots?.length || 0,
+              span: first && last ? last.t1 - first.t0 : 0,
+              start: first ? first.t0 : 0,
+            });
+          }
+        } catch { /* not readable, skip */ }
+      } else if (e.isDirectory && depth > 0) {
+        await walk(child, depth - 1);
+      }
+    }
+  }
+  await walk("data", 3);
   out.sort((a, b) => a.name.localeCompare(b.name));
   return out;
 }
@@ -66,9 +105,10 @@ Deno.serve({ port: PORT, hostname: "127.0.0.1" }, async (req) => {
   const url = new URL(req.url);
 
   if (url.pathname === "/api/recordings") {
-    return Response.json(await dataIndex(), {
-      headers: { "cache-control": "no-store" },
-    });
+    return Response.json(
+      { recordings: await dataIndex(), timelines: await timelineIndex() },
+      { headers: { "cache-control": "no-store" } },
+    );
   }
 
   const file = await resolve(url.pathname === "/" ? "/index.html" : url.pathname);

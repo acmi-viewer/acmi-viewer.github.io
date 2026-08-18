@@ -86,6 +86,23 @@ function readNum(buf, s, e) {
   return neg ? -v : v;
 }
 
+/**
+ * End index of the leading `<hex>` when buf[s,e) reads `<hex>,...`, else -1.
+ * The strictness matters: the header's Comments value spans many raw lines, and
+ * a line like `Cold War Server SRS IP:` starts with hex digits. Accepting a
+ * partial prefix turns prose into phantom objects.
+ */
+function hexIdEnd(buf, s, e) {
+  let i = s;
+  while (i < e) {
+    const c = buf[i];
+    if (!((c >= 48 && c <= 57) || (c >= 97 && c <= 102) || (c >= 65 && c <= 70))) break;
+    i++;
+  }
+  if (i === s || i >= e || buf[i] !== 44) return -1;
+  return i;
+}
+
 /** Parse a hexadecimal object id out of buf[s,e). */
 function readHex(buf, s, e) {
   let v = 0;
@@ -163,10 +180,16 @@ function unescapeValue(s) {
 
 export class AcmiParser {
   /**
-   * @param {(bytes:number)=>void} [onProgress] called with total bytes consumed
+   * @param {(bytes:number)=>void|{onProgress?:Function,origin?:{x:number,z:number}}} [opts]
+   *   A bare function is treated as onProgress. Pass `origin` when the recording
+   *   is one chunk of a longer timeline: every chunk has to be recentred on the
+   *   *same* point or the pieces land kilometres apart. Left out, the origin is
+   *   derived from this recording's own bounds (the standalone-file case).
    */
-  constructor(onProgress) {
-    this.onProgress = onProgress || null;
+  constructor(opts) {
+    const o = typeof opts === "function" ? { onProgress: opts } : (opts || {});
+    this.onProgress = o.onProgress || null;
+    this.fixedOrigin = o.origin || null;
 
     this.buf = new Uint8Array(1 << 20);
     this.len = 0;
@@ -294,9 +317,9 @@ export class AcmiParser {
       return;
     }
 
-    // id runs up to the first comma
-    let p = s;
-    while (p < e && buf[p] !== 44) p++;
+    // id runs up to the first comma, and has to be hex all the way there
+    const p = hexIdEnd(buf, s, e);
+    if (p < 0) return; // prose from the header block, not a record
     const id = readHex(buf, s, p);
 
     if (id === 0) { // global properties line
@@ -313,6 +336,7 @@ export class AcmiParser {
         lon: NaN, lat: NaN, alt: 0, roll: 0, pitch: 0, yaw: 0,
         hasRot: false,
         t0: this.time, tEnd: this.time, removed: 0,
+        tFirst: undefined, // set from FirstSeen= on a chunk keyframe
         track: new Track(),
       };
       this.live.set(id, o);
@@ -360,6 +384,10 @@ export class AcmiParser {
         case "Color": o.color = val; break;
         case "Coalition": o.coalition = val; break;
         case "Country": o.country = val; break;
+        // Written by the chunker onto keyframe lines: when this object really
+        // appeared, relative to this chunk's #0, so it is negative for anything
+        // that was already flying when the chunk began.
+        case "FirstSeen": { const v = Number(val); if (v === v) o.tFirst = v; break; }
         default: break; // AGL, Importance, Parent, ... not used by the viewer
       }
     }
@@ -452,6 +480,7 @@ export class AcmiParser {
     const count = new Uint32Array(n);
     const t0 = new Float32Array(n);
     const t1 = new Float32Array(n);
+    const tFirst = new Float32Array(n);
     const tEnd = new Float32Array(n);
     const kind = new Uint8Array(n);
     const flags = new Uint8Array(n);
@@ -499,6 +528,7 @@ export class AcmiParser {
       }
       // an object that is never explicitly removed stays until the recording ends
       tEnd[i] = o.removed ? Math.max(o.tEnd, t1[i]) : this.maxTime;
+      tFirst[i] = o.tFirst !== undefined ? o.tFirst : t0[i];
       if (!o.removed) neverRemoved++;
       kind[i] = o.kind;
       flags[i] = (o.removed ? 1 : 0) | (tr.h ? 2 : 0);
@@ -531,12 +561,19 @@ export class AcmiParser {
       if (y > maxY) maxY = y;
     }
     let originX = 0, originZ = 0;
-    if (total > 0) {
+    if (this.fixedOrigin) {
+      originX = this.fixedOrigin.x;
+      originZ = this.fixedOrigin.z;
+    } else if (total > 0) {
       originX = Math.round((minX + maxX) / 2);
       originZ = Math.round((minZ + maxZ) / 2);
-      for (let i = 0; i < total; i++) {
-        X[i] -= originX;
-        Z[i] -= originZ;
+    }
+    if (total > 0) {
+      if (originX !== 0 || originZ !== 0) {
+        for (let i = 0; i < total; i++) {
+          X[i] -= originX;
+          Z[i] -= originZ;
+        }
       }
     } else {
       minX = maxX = minZ = maxZ = minY = maxY = 0;
@@ -570,7 +607,7 @@ export class AcmiParser {
       strings,
       arrays: {
         T, X, Y, Z, H, P, R,
-        offset, count, t0, t1, tEnd, kind, flags, objId,
+        offset, count, t0, t1, tEnd, tFirst, kind, flags, objId,
         sName, sType, sPilot, sGroup, sCountry, sColor, sCoalition,
       },
     };

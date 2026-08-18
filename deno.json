@@ -6,6 +6,10 @@
     "lib": ["deno.ns", "dom", "dom.iterable", "dom.asynciterable", "esnext"]
   },
   "tasks": {
-    "serve": "deno run --allow-net --allow-read server.js"
+    "serve": "deno run --allow-net --allow-read server.js",
+    "chunk": "deno run --allow-read --allow-write tools/chunk.js",
+    "verify": "deno run --allow-read tools/verify.js",
+    "test-timeline": "deno run --allow-read tools/test-timeline.js",
+    "compare": "deno run --allow-read tools/compare.js"
   }
 }

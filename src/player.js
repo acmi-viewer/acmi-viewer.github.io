@@ -12,6 +12,7 @@ export class Player {
     this.speedIndex = SPEEDS.indexOf(1);
     this.loop = false;
     this.last = 0;
+    this.stalled = false;
     this.listeners = [];
   }
 
@@ -49,6 +50,12 @@ export class Player {
     this.emit();
   }
 
+  /** Change the span without disturbing where the playhead sits. */
+  setDuration(d) {
+    this.duration = d;
+    if (this.time > d) this.time = d;
+  }
+
   nudge(seconds) { this.seek(this.time + seconds); }
 
   /**
@@ -61,9 +68,16 @@ export class Player {
   /** Recording seconds a `realSeconds` skip would cover right now. */
   stepSize(realSeconds) { return realSeconds * this.speed; }
 
+  /**
+   * Hold the clock where it is. Set while a chunk is still downloading, so
+   * playback waits for content instead of running on past the end of what has
+   * been fetched - the same thing a video player does when it buffers.
+   */
+  stall(on) { this.stalled = !!on; }
+
   /** Advance the clock; returns the recording time to render. */
   tick(now) {
-    if (!this.playing) {
+    if (!this.playing || this.stalled) {
       this.last = now;
       return this.time;
     }
