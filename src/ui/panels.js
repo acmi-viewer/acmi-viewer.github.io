@@ -39,6 +39,8 @@ export class ObjectList {
     this.replay = null;
     this.selected = -1;
     this.selectedId = 0; // timeline-wide, so sortie rows can match it too
+    // identity of the selection, for when it is no longer in the loaded chunk
+    this.snapshot = null;
     this.rows = [];
     this.shownCount = 0;
     this.dirty = true;
@@ -54,6 +56,10 @@ export class ObjectList {
     host.addEventListener("click", (e) => {
       const row = e.target.closest(".obj-row");
       if (!row) return;
+      if (row.dataset.pin === "1" && this.snapshot) {
+        if (this.onSelectSortie) this.onSelectSortie(this.snapshot);
+        return;
+      }
       if (this.sorties && row.dataset.s !== undefined) {
         const s = this.sorties[Number(row.dataset.s)];
         if (s && this.onSelectSortie) this.onSelectSortie(s);
@@ -95,7 +101,13 @@ export class ObjectList {
   emitHoverRow(row) {
     let info = null;
     if (row && row.style.display !== "none") {
-      if (this.sorties && row.dataset.s !== undefined) {
+      if (row.dataset.pin === "1" && this.snapshot) {
+        if (this.onSelectSortie) this.onSelectSortie(this.snapshot);
+        return;
+      }
+      if (row.dataset.pin === "1" && this.snapshot) {
+        info = { sortie: this.snapshot };
+      } else if (this.sorties && row.dataset.s !== undefined) {
         const s = this.sorties[Number(row.dataset.s)];
         if (s) info = { sortie: s };
       } else if (row.dataset.i !== undefined) {
@@ -151,6 +163,20 @@ export class ObjectList {
     for (const row of this.rows) {
       row.el.classList.toggle("selected", this.isSelectedRow(row));
     }
+  }
+
+  /** Identity of the selection, so it can be listed once its chunk lets go. */
+  setSelectedSnapshot(snap) {
+    this.snapshot = snap;
+    this.dirty = true;
+  }
+
+  /** The selection, when no row in the current chunk can stand for it. */
+  get ghost() {
+    return this.selected < 0 && this.selectedId && this.snapshot &&
+      this.snapshot.id === this.selectedId
+      ? this.snapshot
+      : null;
   }
 
   isSelectedRow(row) {
@@ -229,33 +255,39 @@ export class ObjectList {
       found.unshift(this.selected);
     }
 
-    const shown = found.slice(0, MAX_ROWS);
+    const ghost = this.ghost;
+    const shown = found.slice(0, MAX_ROWS - (ghost ? 1 : 0));
     this.countEl.textContent = found.length > shown.length
       ? `${shown.length} of ${found.length}+`
       : `${found.length}`;
 
-    while (this.rows.length < shown.length) {
-      const el = document.createElement("div");
-      el.className = "obj-row";
-      el.innerHTML =
-        '<i class="dot"></i>' +
-        '<span class="nm"><span class="who"></span><span class="what"></span></span>' +
-        '<span class="sub"></span>';
-      this.host.appendChild(el);
-      this.rows.push({
-        el, i: -1, gone: false,
-        dot: el.querySelector(".dot"),
-        who: el.querySelector(".who"),
-        what: el.querySelector(".what"),
-        sub: el.querySelector(".sub"),
-      });
-    }
-    for (let k = shown.length; k < this.rows.length; k++) this.rows[k].el.style.display = "none";
-    this.shownCount = shown.length;
+    const total = shown.length + (ghost ? 1 : 0);
+    this.ensureRows(total);
+    for (let k = total; k < this.rows.length; k++) this.rows[k].el.style.display = "none";
+    this.shownCount = total;
 
+    if (ghost) {
+      const row = this.rows[0];
+      row.el.style.display = "";
+      row.i = -1;
+      row.sortieId = ghost.id;
+      row.el.dataset.pin = "1";
+      delete row.el.dataset.i;
+      delete row.el.dataset.s;
+      row.el.classList.add("selected");
+      row.gone = true;
+      row.el.classList.add("gone");
+      row.dot.style.background = "#" + ghost.color.toString(16).padStart(6, "0");
+      row.who.textContent = ghost.title;
+      row.what.textContent = `(${ghost.subtitle})`;
+      row.sub.textContent = fmt(ghost.t0);
+    }
+
+    const off = ghost ? 1 : 0;
     for (let k = 0; k < shown.length; k++) {
       const i = shown[k];
-      const row = this.rows[k];
+      const row = this.rows[k + off];
+      delete row.el.dataset.pin;
       row.el.style.display = "";
       row.i = i;
       row.el.dataset.i = String(i);
@@ -307,22 +339,7 @@ export class ObjectList {
       ? `${list.length} of ${res.total} ${noun}`
       : `${res.total} ${noun}`;
 
-    while (this.rows.length < list.length) {
-      const el = document.createElement("div");
-      el.className = "obj-row";
-      el.innerHTML =
-        '<i class="dot"></i>' +
-        '<span class="nm"><span class="who"></span><span class="what"></span></span>' +
-        '<span class="sub"></span>';
-      this.host.appendChild(el);
-      this.rows.push({
-        el, i: -1, gone: false,
-        dot: el.querySelector(".dot"),
-        who: el.querySelector(".who"),
-        what: el.querySelector(".what"),
-        sub: el.querySelector(".sub"),
-      });
-    }
+    this.ensureRows(list.length);
     for (let k = list.length; k < this.rows.length; k++) this.rows[k].el.style.display = "none";
     this.shownCount = list.length;
 
@@ -336,6 +353,7 @@ export class ObjectList {
       row.t1 = s.t1;
       row.el.dataset.s = String(k);
       delete row.el.dataset.i;
+      delete row.el.dataset.pin;
       row.sortieId = s.id;
       row.el.classList.toggle("selected", s.id === this.selectedId);
       row.gone = t < s.t0 || t > s.t1;
@@ -346,6 +364,26 @@ export class ObjectList {
       const d = this.timeline.dateAt(s.t0);
       const mins = Math.max(1, Math.round((s.t1 - s.t0) / 60));
       row.sub.textContent = `${d ? stamp(d) : ""} · ${mins}m`;
+    }
+  }
+
+  /** Grow the recycled row pool to at least `n` rows. */
+  ensureRows(n) {
+    while (this.rows.length < n) {
+      const el = document.createElement("div");
+      el.className = "obj-row";
+      el.innerHTML =
+        '<i class="dot"></i>' +
+        '<span class="nm"><span class="who"></span><span class="what"></span></span>' +
+        '<span class="sub"></span>';
+      this.host.appendChild(el);
+      this.rows.push({
+        el, i: -1, sortieId: 0, gone: false,
+        dot: el.querySelector(".dot"),
+        who: el.querySelector(".who"),
+        what: el.querySelector(".what"),
+        sub: el.querySelector(".sub"),
+      });
     }
   }
 
@@ -368,6 +406,7 @@ export class ObjectList {
     const r = this.replay;
     for (let k = 0; k < this.shownCount; k++) {
       const row = this.rows[k];
+      if (row.i < 0) continue; // the pinned selection, which has no index here
       const gone = !r.isActive(row.i);
       if (gone === row.gone) continue;
       row.gone = gone;
@@ -382,6 +421,7 @@ export class Inspector {
     this.replay = null;
     this.timeBase = 0;
     this.index = -1;
+    this.gone = false; // showing a unit that is no longer in the loaded chunk
     this.last = 0;
     this.fields = {};
     host.innerHTML = `
@@ -408,6 +448,7 @@ export class Inspector {
 
   select(i) {
     this.index = i;
+    this.gone = false;
     this.host.classList.toggle("empty", i < 0);
     if (i < 0) {
       this.fields.title.textContent = "No selection";
@@ -430,10 +471,38 @@ export class Inspector {
     this.last = 0;
   }
 
+  /**
+   * Keep showing a unit whose chunk no longer holds it.
+   *
+   * A selection outlives the chunk it was made in - you follow someone, they
+   * are shot down, and playback rolls on into the next chunk where they do not
+   * exist. There is no index left to read, so this renders the identity
+   * captured at selection time and blanks the live values. Without it the
+   * inspector would empty out at an arbitrary internal boundary while the
+   * object list and the scrubber band still showed the unit.
+   */
+  showGone(snap) {
+    if (!snap) { this.select(-1); return; }
+    this.index = -1;
+    this.gone = true;
+    this.host.classList.remove("empty");
+    this.fields.title.textContent = snap.title;
+    this.fields.subtitle.textContent = snap.subtitle;
+    this.fields.coalition.textContent = snap.coalition || "-";
+    this.fields.country.textContent = (snap.country || "-").toUpperCase();
+    this.fields.group.textContent = snap.group || "-";
+    this.fields.type.textContent = snap.type || "-";
+    this.fields.id.textContent = snap.hexId;
+    this.dot.style.background = "#" + snap.color.toString(16).padStart(6, "0");
+    for (const k of ["alt", "gs", "vs", "hdg", "att", "pos"]) this.fields[k].textContent = "—";
+    this.fields.life.textContent = `${fmt(snap.t0)} – ${fmt(snap.t1)} (not present)`;
+  }
+
   /** Live values, refreshed a few times a second. */
   update(now) {
     const i = this.index;
     const r = this.replay;
+    if (this.gone) return; // nothing live to refresh; showGone wrote it all
     if (i < 0 || !r || now - this.last < 90) return;
     this.last = now;
 

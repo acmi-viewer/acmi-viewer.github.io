@@ -169,11 +169,40 @@ buildLayerToggles();
 
 // --- selection --------------------------------------------------------------
 
+/**
+ * Identity of the current selection, captured while its chunk is still loaded.
+ * A unit can be shot down and left behind by the playhead, at which point no
+ * index refers to it any more - this is what the inspector falls back to.
+ */
+let selectedSnapshot = null;
+
+function snapshotOf(i) {
+  const r = replay;
+  const base = timeBase();
+  const a = r.a;
+  const first = (a.tFirst ? a.tFirst[i] : a.t0[i]) + base;
+  return {
+    id: a.objId[i],
+    hexId: r.hexId(i),
+    title: r.pilot(i) || r.name(i) || r.hexId(i),
+    subtitle: r.name(i) ? `${r.name(i)} · ${KIND_NAMES[a.kind[i]]}` : KIND_NAMES[a.kind[i]],
+    coalition: r.coalition(i),
+    country: r.country(i),
+    group: r.group(i),
+    type: r.type(i),
+    color: colorOf(r.color(i)),
+    t0: first,
+    t1: a.tEnd[i] + base,
+  };
+}
+
 function select(i) {
   selectedId = i >= 0 && replay ? replay.a.objId[i] : 0;
+  selectedSnapshot = i >= 0 && replay ? snapshotOf(i) : null;
   viewer.select(i);
   inspector.select(i);
   objectList.setSelected(i, selectedId);
+  objectList.setSelectedSnapshot(selectedSnapshot);
   refreshHighlight();
   if (i < 0) {
     els.optFollow.checked = false;
@@ -336,10 +365,12 @@ function beginSession(s) {
       select(i);
       if (pendingSelectId) { viewer.centerOn(i); pendingSelectId = 0; }
     } else {
-      // keep `selectedId` so the unit is picked up again when it reappears,
-      // but stop pointing the highlight at an index from the old chunk
+      // The unit is not in this chunk. Keep the selection - the object list and
+      // the scrubber band still show it, so the inspector must too, otherwise
+      // the three disagree at what is really just an internal boundary. Nothing
+      // in the scene can be highlighted, so the viewer alone lets go.
       viewer.select(-1);
-      inspector.select(-1);
+      inspector.showGone(selectedSnapshot);
       objectList.setSelected(-1, selectedId);
     }
     refreshHighlight();
