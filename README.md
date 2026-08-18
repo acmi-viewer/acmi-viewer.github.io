@@ -148,10 +148,14 @@ useless for finding a merge, so the transport splits in two:
 
 * the **overview** strip spans the whole timeline, drawing each recording as a
   block, downtime as a gap, and the main scrubber's span as a viewport box —
-  drag the box to travel days, or click anywhere to jump there;
-* the **main scrubber** covers that window — six hours by default, zoomable from
-  a minute to three days with `[` and `]`, the wheel, or the `window` buttons.
-  It follows the playhead as you play.
+  drag the box to travel days, or click anywhere to jump there. Dragging only
+  moves the window; the playhead follows once, on release, with a white marker
+  showing where it will land. One pixel there can be an hour of recording, so
+  seeking live would have the store fetch every chunk the cursor swept over —
+  gigabytes to reach somewhere you only passed through;
+* the **main scrubber** covers that window — three hours by default, zoomable
+  from a minute to three days with `[` and `]`, the wheel, or the `window`
+  buttons. It follows the playhead as you play.
 
 Scrubbing into dead air between recordings steps over it in whichever direction
 you were travelling, so you never sit on nothing.

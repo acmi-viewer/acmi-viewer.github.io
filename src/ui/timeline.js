@@ -18,6 +18,13 @@ const BINS = 900;
 /** Zoom stops for the main scrubber, in seconds. */
 export const WINDOWS = [60, 300, 900, 1800, 3600, 10800, 21600, 43200, 86400, 259200];
 
+/**
+ * How much of a timeline the main scrubber covers to begin with. Three hours
+ * is about a sortie either side of the playhead - close enough to pick out a
+ * single engagement, wide enough to see what led to it.
+ */
+export const DEFAULT_WINDOW = 10800;
+
 // --- sources ----------------------------------------------------------------
 
 /**
@@ -69,6 +76,8 @@ export function singleSource(replay) {
     segments: [],
     // ReferenceTime is the mission clock, not a real-world instant
     realTime: false,
+    // no overview and no zoom control in this mode: show all of it
+    defaultWindow: replay.duration,
     dateAt: (t) => replay.clockAt(t),
     activity(t0v, t1v, n) {
       const a = new Float32Array(n), w = new Float32Array(n), g = new Float32Array(n);
@@ -90,6 +99,7 @@ export function timelineSource(index) {
     segments: index.segments,
     // laid out on RecordingTime, so this really is wall-clock
     realTime: true,
+    defaultWindow: DEFAULT_WINDOW,
     dateAt: (t) => index.dateAt(t),
     activity: (a, b, n) => index.activity(a, b, n),
   };
@@ -172,6 +182,8 @@ function drawHighlight(ctx, hl, t0, t1, w, h, dpr) {
   if (x1 <= w) ctx.fillRect(x1 - edge, 0, edge, h);
 }
 
+function clamp(v, lo, hi) { return v < lo ? lo : v > hi ? hi : v; }
+
 function tickStep(span, targetTicks) {
   const steps = [1, 5, 10, 30, 60, 300, 600, 900, 1800, 3600, 7200, 10800, 21600, 43200, 86400, 172800];
   for (const s of steps) if (span / s <= targetTicks) return s;
@@ -207,7 +219,10 @@ export class Timeline {
       this.dragging = true;
       this.wasPlaying = this.player.playing;
       this.player.pause();
-      canvas.setPointerCapture(e.pointerId);
+      // capture can refuse (a pointer already gone, a synthetic event); losing
+      // it only costs tracking outside the canvas, whereas throwing here would
+      // strand `dragging` and leave playback paused for good
+      try { canvas.setPointerCapture(e.pointerId); } catch { /* tracked without capture */ }
       this.player.seek(timeAt(e));
       this.emitHover(timeAt(e), e);
     });
@@ -255,8 +270,12 @@ export class Timeline {
 
   setSource(src) {
     this.src = src;
-    const span = Math.min(src.duration, 21600);
-    this.setWindow(0, span || 1);
+    // A single recording has neither the overview nor the zoom control, so its
+    // window has to be the whole file or part of it would be unreachable.
+    const want = src.defaultWindow === undefined
+      ? Math.min(src.duration, DEFAULT_WINDOW)
+      : src.defaultWindow;
+    this.setWindow(0, Math.min(src.duration, want) || 1);
   }
 
   setWindow(t0, t1, quiet) {
@@ -386,6 +405,7 @@ export class Overview {
     this.mode = null; // 'seek' | 'pan'
     this.grabDx = 0;
     this.hover = -1;
+    this.pending = null; // where a release would land, while dragging
 
     const timeAt = (e) => {
       const r = canvas.getBoundingClientRect();
@@ -395,16 +415,17 @@ export class Overview {
 
     canvas.addEventListener("pointerdown", (e) => {
       if (!this.src) return;
-      canvas.setPointerCapture(e.pointerId);
+      try { canvas.setPointerCapture(e.pointerId); } catch { /* tracked without capture */ }
       const t = timeAt(e);
       // grabbing inside the viewport pans it, anywhere else jumps there
       if (t >= this.win.t0 && t <= this.win.t1) {
         this.mode = "pan";
         this.grabDx = t - (this.win.t0 + this.win.t1) / 2;
+        this.pending = (this.win.t0 + this.win.t1) / 2;
       } else {
         this.mode = "seek";
         this.moveWindowTo(t);
-        this.player.seek(t);
+        this.pending = t;
       }
     });
     canvas.addEventListener("pointermove", (e) => {
@@ -412,12 +433,25 @@ export class Overview {
       this.emitHover(this.hover, e);
       if (!this.mode) return;
       const t = timeAt(e);
-      if (this.mode === "pan") this.moveWindowTo(t - this.grabDx);
-      else { this.moveWindowTo(t); this.player.seek(t); }
+      // Move the window, but do not seek yet. One pixel here can be an hour of
+      // recording, so seeking live would have the store fetch every chunk the
+      // cursor swept over - gigabytes to reach somewhere you only passed
+      // through. The jump is committed once, on release.
+      if (this.mode === "pan") {
+        this.moveWindowTo(t - this.grabDx);
+        this.pending = t - this.grabDx;
+      } else {
+        this.moveWindowTo(t);
+        this.pending = t;
+      }
     });
     const end = (e) => {
+      const at = this.pending;
+      const had = this.mode !== null;
       this.mode = null;
+      this.pending = null;
       try { canvas.releasePointerCapture(e.pointerId); } catch { /* already gone */ }
+      if (had && at !== null) this.player.seek(clamp(at, 0, this.src ? this.src.duration : at));
     };
     canvas.addEventListener("pointerup", end);
     canvas.addEventListener("pointercancel", end);
@@ -425,7 +459,6 @@ export class Overview {
       this.hover = -1;
       this.emitHover(null, null);
     });
-    canvas.addEventListener("dblclick", (e) => { this.player.seek(timeAt(e)); });
   }
 
   setPlayer(p) { this.player = p; }
@@ -530,7 +563,20 @@ export class Overview {
     }
 
     const px = (this.player.time / dur) * w;
-    ctx.fillStyle = "#ffd34d";
+    ctx.fillStyle = this.pending === null ? "#ffd34d" : "rgba(255,211,77,0.45)";
     ctx.fillRect(Math.max(0, px - dpr), 0, 2 * dpr, h);
+
+    // where letting go would put the playhead
+    if (this.pending !== null) {
+      const qx = (this.pending / dur) * w;
+      ctx.fillStyle = "#ffffff";
+      ctx.fillRect(Math.max(0, qx - dpr), 0, 2 * dpr, h);
+      ctx.beginPath();
+      ctx.moveTo(qx - 4 * dpr, 0);
+      ctx.lineTo(qx + 4 * dpr, 0);
+      ctx.lineTo(qx, 5 * dpr);
+      ctx.closePath();
+      ctx.fill();
+    }
   }
 }

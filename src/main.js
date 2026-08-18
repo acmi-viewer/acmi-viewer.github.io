@@ -120,12 +120,16 @@ const objectList = new ObjectList(els.objList, {
   select(i);
   viewer.centerOn(i);
 }, (sortie) => {
-  // A sortie from the manifest index: travel to it, then pick the unit up by
-  // its global id once the chunk covering that moment has arrived.
+  // A sortie from the manifest index. Pick the unit up by its timeline-wide id
+  // once the chunk covering that moment has arrived.
   els.optFollow.checked = true;
+  pendingSelectId = sortie.id;
+  // Travel only if it is not already up. Clicking the row for something you are
+  // watching right now should select it, not throw the playhead back to the
+  // moment it spawned - the same rule the per-chunk rows follow.
+  if (player.time >= sortie.t0 && player.time <= sortie.t1) return;
   player.seek(sortie.t0 + 1);
   timeline.setWindow(sortie.t0 - 60, sortie.t0 - 60 + timeline.span);
-  pendingSelectId = sortie.id;
 });
 
 // a selection asked for before its chunk was resident
@@ -822,7 +826,9 @@ function frame(now) {
     }
   }
 
-  timeline.followPlayhead();
+  // while the overview is being dragged the window is a preview of where the
+  // user is heading, so leave it alone rather than snapping it back
+  if (!overview.mode) timeline.followPlayhead();
   overview.setWindow(timeline.t0, timeline.t1);
 
   viewer.render();
