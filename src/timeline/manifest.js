@@ -191,21 +191,45 @@ export class TimelineIndex {
   /**
    * Pilot search. Matches on callsign, unit type or group, and returns one row
    * per sortie so a name that flew across five recordings shows five entries.
+   *
+   * When more match than `limit`, the window is centred on `near` rather than
+   * taken from the start: over six days of recording the earliest thousand
+   * sorties are all from day one, and the ones worth looking at are the ones
+   * around the playhead.
+   *
+   * @param {string} query
+   * @param {number|{limit?:number, at?:number, near?:number}} [opts] a bare
+   *   number is a limit; `at` keeps only sorties airborne at that moment.
+   * @returns {{sorties:object[], total:number, windowed:boolean}}
    */
-  searchSorties(query, limit = 300) {
+  searchSorties(query, opts = {}) {
+    const o = typeof opts === "number" ? { limit: opts } : opts;
+    const limit = o.limit === undefined ? 300 : o.limit;
+    const at = o.at;
     const q = query.trim().toLowerCase();
     const out = [];
     for (const p of this.pilots) {
       const nameHit = q && p.name.toLowerCase().includes(q);
       for (const s of p.sorties) {
+        if (at !== undefined && (at < s.t0 || at > s.t1)) continue;
         if (q && !nameHit &&
           !s.unit.toLowerCase().includes(q) &&
           !s.group.toLowerCase().includes(q)) continue;
         out.push({ pilot: p.name, ...s });
-        if (out.length >= limit) return out.sort((a, b) => a.t0 - b.t0);
       }
     }
-    return out.sort((a, b) => a.t0 - b.t0);
+    out.sort((a, b) => a.t0 - b.t0);
+
+    const total = out.length;
+    if (total <= limit) return { sorties: out, total, windowed: false };
+
+    let pivot = 0;
+    if (o.near !== undefined) {
+      while (pivot < total && out[pivot].t1 < o.near) pivot++;
+    }
+    let start = Math.max(0, pivot - Math.floor(limit / 2));
+    if (start + limit > total) start = Math.max(0, total - limit);
+    return { sorties: out.slice(start, start + limit), total, windowed: true };
   }
 }
 

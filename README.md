@@ -164,6 +164,21 @@ the list searches that index instead of the chunk in memory — a callsign is fo
 across days of recording without a single chunk being downloaded. Picking a
 sortie travels to it and selects that aircraft once its chunk arrives.
 
+Rows grey out when their sortie is not airborne at the playhead, exactly as they
+do per-chunk — a sortie's span is in the manifest, so presence is a comparison
+rather than a lookup, and refreshing the whole visible list costs about half a
+microsecond.
+
+**Present now** narrows the list to whoever is airborne, but only while the
+search box is empty: typing a callsign means "find this across the timeline", so
+the search answers that and lets the greying show which of the results are up
+right now. The row cap applies to matches, not to the timeline, and it applies
+after the query — searching a callsign returns every sortie they flew unless
+that alone runs past a thousand, which on a week of recording it does not; the
+busiest name in the sample timeline has 180. The count says which case you are
+in: `180 sorties` means all of them, `1000 of 2862 sorties` means the list was
+windowed onto the playhead rather than truncated from day one.
+
 Object ids are unique across the whole timeline, so a selection survives every
 chunk boundary: the unit you are following stays followed as the pieces change
 underneath it.

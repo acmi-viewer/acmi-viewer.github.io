@@ -798,7 +798,7 @@ function frame(now) {
   updateHoverTip();
   timeline.draw();
   if (session.kind === "timeline") overview.draw();
-  objectList.update(now);
+  objectList.update(now, player.time);
   inspector.update(now);
 
   fpsAcc += performance.now() - t0;

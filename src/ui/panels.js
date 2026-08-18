@@ -33,6 +33,7 @@ export class ObjectList {
     this.timeline = null;
     this.timeBase = 0;
     this.sorties = null;
+    this.now = 0; // timeline seconds, for presence in whole-timeline mode
     this.replay = null;
     this.selected = -1;
     this.rows = [];
@@ -103,9 +104,13 @@ export class ObjectList {
    * re-check which rows are present, which is what keeps a row from staying
    * greyed out after a seek brings its unit back.
    */
-  update(now) {
+  update(now, timeNow) {
     const r = this.replay;
     if (!r) return;
+    // The playhead is what presence is measured against in whole-timeline mode.
+    // No need to force a refresh here: the periodic one already reads whatever
+    // this holds when it next runs.
+    if (timeNow !== undefined) this.now = timeNow;
     const activeOnly = this.activeOnlyEl.checked;
     if (!this.dirty && !(activeOnly && now - this.lastBuild >= REBUILD_INTERVAL)) {
       if (now - this.lastState >= STATE_INTERVAL) this.refreshState(now);
@@ -204,12 +209,22 @@ export class ObjectList {
    */
   buildSorties() {
     const q = this.searchEl.value.trim();
-    const list = this.timeline.searchSorties(q, MAX_ROWS);
+    // "Present now" narrows to whoever is airborne, but a search means "find
+    // this across the timeline" - filtering that down to the current instant
+    // would answer a question nobody asked. Absent matches still grey out.
+    const airborneOnly = this.activeOnlyEl.checked && !q;
+    const res = this.timeline.searchSorties(q, {
+      limit: MAX_ROWS,
+      at: airborneOnly ? this.now : undefined,
+      near: this.now,
+    });
+    const list = res.sorties;
     this.sorties = list;
 
-    this.countEl.textContent = list.length >= MAX_ROWS
-      ? `${MAX_ROWS}+ sorties`
-      : `${list.length} sortie${list.length === 1 ? "" : "s"}`;
+    const noun = airborneOnly ? "airborne" : (res.total === 1 ? "sortie" : "sorties");
+    this.countEl.textContent = res.windowed
+      ? `${list.length} of ${res.total} ${noun}`
+      : `${res.total} ${noun}`;
 
     while (this.rows.length < list.length) {
       const el = document.createElement("div");
@@ -228,16 +243,21 @@ export class ObjectList {
       });
     }
     for (let k = list.length; k < this.rows.length; k++) this.rows[k].el.style.display = "none";
-    this.shownCount = 0; // presence has no meaning here
+    this.shownCount = list.length;
 
+    const t = this.now;
     for (let k = 0; k < list.length; k++) {
       const s = list[k];
       const row = this.rows[k];
       row.el.style.display = "";
       row.i = -1;
+      row.t0 = s.t0;
+      row.t1 = s.t1;
       row.el.dataset.s = String(k);
       delete row.el.dataset.i;
-      row.el.classList.remove("selected", "gone");
+      row.el.classList.remove("selected");
+      row.gone = t < s.t0 || t > s.t1;
+      row.el.classList.toggle("gone", row.gone);
       row.dot.style.background = "#" + colorOf(s.color).toString(16).padStart(6, "0");
       row.who.textContent = s.pilot;
       row.what.textContent = `(${s.unit || "?"})`;
@@ -250,6 +270,19 @@ export class ObjectList {
   /** Re-check presence for the rows already on screen. Cheap: no re-filtering. */
   refreshState(now) {
     this.lastState = now;
+    // Whole-timeline rows are sorties, and a sortie's span comes straight from
+    // the manifest, so presence is a comparison rather than a chunk lookup.
+    if (this.sorties) {
+      const t = this.now;
+      for (let k = 0; k < this.shownCount; k++) {
+        const row = this.rows[k];
+        const gone = t < row.t0 || t > row.t1;
+        if (gone === row.gone) continue;
+        row.gone = gone;
+        row.el.classList.toggle("gone", gone);
+      }
+      return;
+    }
     const r = this.replay;
     for (let k = 0; k < this.shownCount; k++) {
       const row = this.rows[k];

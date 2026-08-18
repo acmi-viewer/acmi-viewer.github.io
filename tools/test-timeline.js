@@ -234,12 +234,25 @@ console.log("\n5. seeking backwards over a gap lands on recorded ground");
 
 console.log("\n6. the manifest alone answers pilot queries");
 {
-  const all = index.searchSorties("", 5000);
-  check(all.length === index.sortieCount, `search with no query returns all ${index.sortieCount} sorties`);
+  const all = index.searchSorties("", { limit: Infinity });
+  check(all.total === index.sortieCount, `search with no query returns all ${index.sortieCount} sorties`);
   const name = index.pilots[0]?.name || "";
   const hits = index.searchSorties(name.slice(0, 6));
-  check(hits.length > 0, `searching “${name.slice(0, 6)}” found ${hits.length} sorties`);
-  check(hits.every((h) => h.t0 >= 0 && h.t1 <= index.duration + 1), "sortie times sit inside the timeline");
+  check(hits.sorties.length > 0, `searching “${name.slice(0, 6)}” found ${hits.sorties.length} sorties`);
+  check(
+    hits.sorties.every((h) => h.t0 >= 0 && h.t1 <= index.duration + 1),
+    "sortie times sit inside the timeline",
+  );
+
+  // a windowed result should sit around the playhead, not at the start
+  const mid = index.duration / 2;
+  const win = index.searchSorties("", { limit: 20, near: mid });
+  if (win.windowed) {
+    const near = win.sorties.some((s) => s.t1 >= mid * 0.5);
+    check(near, "a truncated search windows onto the playhead rather than day one");
+  } else {
+    check(true, "no truncation needed for this timeline");
+  }
 }
 
 console.log(failures ? `\n${failures} check(s) FAILED` : "\nAll checks passed.");
