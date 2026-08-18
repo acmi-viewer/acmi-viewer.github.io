@@ -35,6 +35,13 @@ Tacview's zipped `.zip.acmi`, and gzip are all read directly — nothing is unpa
 | `Esc` | clear selection |
 | double-click | select a unit and follow it |
 
+Mouse: **left drag pans**, **right drag orbits**, wheel zooms — inverted from the
+three.js default, so the common action on a map-like view is on the primary button.
+
+Panning while following releases the unit, so you can just drag away instead of
+deselecting first. Orbiting and zooming keep the lock, since those are things you
+genuinely want to do while watching something.
+
 The camera is yours: nothing but **Frame everything** (`H`) and the initial load ever
 changes your viewing distance or angle.
 
@@ -45,6 +52,9 @@ changes your viewing distance or angle.
   without leaving follow mode.
 * `Z` is the one shortcut that deliberately changes distance, pulling in to a readable
   range for the unit's type. It keeps your viewing angle.
+* Releasing a followed unit slides the orbit pivot down the view axis until it meets the
+  ground. Because the pivot only moves along the direction you are already looking, the
+  image does not shift by a pixel — but you stop orbiting around thin air at 30,000 ft.
 
 Hovering a unit rings it and shows its name, type, altitude and speed — no click
 needed. Clicking selects it, without moving the camera at all; double-clicking selects

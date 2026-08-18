@@ -115,6 +115,9 @@ function select(i) {
   }
 }
 
+// the viewer can drop follow on its own (a pan drag), so mirror it back
+viewer.onFollowChange((on) => { els.optFollow.checked = on; });
+
 viewer.onPick((i) => select(i));
 viewer.onPickDouble((i) => {
   els.optFollow.checked = true;

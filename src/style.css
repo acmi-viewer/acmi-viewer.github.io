@@ -220,6 +220,7 @@ select { flex: 0 0 108px; }
 .slider input { width: 100%; accent-color: var(--accent); }
 
 .keys { padding: 8px 10px 10px; color: var(--muted); font-size: 11.5px; display: grid; gap: 3px; }
+.keys b { color: var(--text); font-weight: 600; }
 
 kbd {
   display: inline-block;

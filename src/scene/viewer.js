@@ -22,6 +22,7 @@ const PICK_MAX_PX = 64;   // never look further than this from the pointer
 const PICK_POINT_PX = 9;  // flares, chaff and shells get a tight radius
 const POINT_PENALTY_PX = 12; // ...and only win when nothing else is near
 const TIE_PX = 3;         // within this, the nearer object to the camera wins
+const DRAG_PX = 5;        // movement past this is a drag, not a click
 
 export class Viewer {
   constructor(canvas, labelHost) {
@@ -48,6 +49,14 @@ export class Viewer {
     this.controls.maxDistance = 900000;
     this.controls.maxPolarAngle = Math.PI * 0.499;
     this.controls.zoomSpeed = 2.5; // the view spans 15 m to 900 km, so notches have to bite
+    // Inverted from the three.js default: left drag pans the map, right orbits.
+    // OrbitControls already suppresses the context menu, so right-drag is safe.
+    this.controls.mouseButtons = {
+      LEFT: THREE.MOUSE.PAN,
+      MIDDLE: THREE.MOUSE.DOLLY,
+      RIGHT: THREE.MOUSE.ROTATE,
+    };
+    this.controls.panSpeed = 0.6;
 
     this.world = null;
     this.entities = null;
@@ -59,6 +68,7 @@ export class Viewer {
 
     this.pickHandlers = [];
     this.doubleHandlers = [];
+    this.followHandlers = [];
     this.hovered = -1;
     this.pointerX = 0;
     this.pointerY = 0;
@@ -116,16 +126,18 @@ export class Viewer {
     let downX = 0, downY = 0, downT = 0;
 
     el.addEventListener("pointerdown", (e) => {
-      downX = e.clientX; downY = e.clientY; downT = performance.now();
       this.pointerDown = true;
+      if (e.button !== 0) return;
+      downX = e.clientX; downY = e.clientY; downT = performance.now();
     });
     el.addEventListener("pointerup", (e) => {
       this.pointerDown = false;
       this.pointerX = e.clientX;
       this.pointerY = e.clientY;
       this.pointerInside = true;
+      if (e.button !== 0) return; // only the primary button selects
       const moved = Math.hypot(e.clientX - downX, e.clientY - downY);
-      if (moved > 5 || performance.now() - downT > 400) return; // a drag, not a click
+      if (moved > DRAG_PX || performance.now() - downT > 400) return; // a drag, not a click
       const hit = this.pickAt(e.clientX, e.clientY);
       for (const h of this.pickHandlers) h(hit);
     });
@@ -133,6 +145,15 @@ export class Viewer {
       this.pointerX = e.clientX;
       this.pointerY = e.clientY;
       this.pointerInside = true;
+      // Dragging the map means "I am done following" - no need to deselect
+      // first. Only a pan breaks the lock; orbiting and zooming are things you
+      // legitimately want to do while still following.
+      if (
+        this.follow && this.pointerDown && (e.buttons & 1) !== 0 &&
+        Math.hypot(e.clientX - downX, e.clientY - downY) > DRAG_PX
+      ) {
+        this.setFollow(false);
+      }
     });
     el.addEventListener("dblclick", (e) => {
       const hit = this.pickAt(e.clientX, e.clientY);
@@ -145,6 +166,7 @@ export class Viewer {
 
   onPick(fn) { this.pickHandlers.push(fn); }
   onPickDouble(fn) { this.doubleHandlers.push(fn); }
+  onFollowChange(fn) { this.followHandlers.push(fn); }
 
   /**
    * Nearest object to a screen point, or -1.
@@ -266,7 +288,7 @@ export class Viewer {
     this.controls.target.set(cx, 0, cz);
     this.camera.position.set(cx, d * 0.55, cz + d);
     this.controls.update();
-    this.follow = false;
+    this.setFollow(false);
   }
 
   select(i) {
@@ -280,7 +302,38 @@ export class Viewer {
   setFollow(on) {
     // Engaging follow keeps the camera exactly where it is; the next frame
     // carries it over to the target. Zoom and orbit stay under user control.
-    this.follow = on && this.selected >= 0;
+    const next = on && this.selected >= 0;
+    if (next === this.follow) return;
+    this.follow = next;
+    if (!next) this.pivotToGround();
+    for (const fn of this.followHandlers) fn(next);
+  }
+
+  /**
+   * Slide the orbit pivot down the view axis until it meets the ground.
+   *
+   * Because the target only moves along the direction the camera is already
+   * looking, the camera's position and orientation are untouched and the image
+   * does not shift at all - only the depth of the pivot changes. That is what
+   * stops you from orbiting around thin air at 30,000 ft after releasing a
+   * unit you were following.
+   */
+  pivotToGround() {
+    const cam = this.camera.position;
+    if (cam.y <= 0) return false;
+    const dir = _tmp.copy(this.controls.target).sub(cam);
+    const len = dir.length();
+    if (len < 1e-6) return false;
+    dir.divideScalar(len);
+    if (dir.y > -1e-4) return false; // level or looking up: never meets the ground
+
+    // Keep the pivot inside the controls' distance limits, otherwise
+    // OrbitControls clamps the radius on its next update and moves the camera.
+    const hit = -cam.y / dir.y;
+    const d = Math.min(Math.max(hit, this.controls.minDistance), this.controls.maxDistance);
+    this.controls.target.copy(cam).addScaledVector(dir, d);
+    this.controls.update();
+    return true;
   }
 
   /**
