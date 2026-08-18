@@ -305,8 +305,10 @@ kbd {
 }
 
 .clock { text-align: right; font: 12px/1.3 ui-monospace, Menlo, Consolas, monospace; }
-.clock .mission { display: block; font-size: 15px; font-weight: 600; }
-.clock .elapsed { color: var(--muted); font-size: 11px; }
+/* A full date plus a zone offset is a long string; keep it inside the bar
+   rather than letting it run off the edge of the window. */
+.clock .mission { display: block; font-size: 13.5px; font-weight: 600; white-space: nowrap; }
+.clock .elapsed { color: var(--muted); font-size: 11px; white-space: nowrap; }
 
 /* --- loader -------------------------------------------------------------- */
 
@@ -558,3 +560,45 @@ code { font: 12px ui-monospace, Menlo, Consolas, monospace; background: rgba(255
 .filters .chk { flex: 0 0 auto; }
 .filters .chk span { white-space: nowrap; font-size: 11.5px; }
 #objAllTimeWrap[hidden] { display: none; }
+
+/* --- scrubber hover tooltip ---------------------------------------------- */
+
+.scrubtip {
+  position: fixed;
+  z-index: 20;
+  left: 0;
+  top: 0;
+  pointer-events: none;
+  background: rgba(10, 15, 21, 0.96);
+  border: 1px solid var(--line-strong);
+  border-radius: 6px;
+  padding: 5px 8px;
+  box-shadow: 0 6px 24px rgba(0, 0, 0, 0.55);
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+.scrubtip[hidden] { display: none; }
+.scrubtip .when { font-size: 12px; color: var(--text); }
+.scrubtip .sub { font-size: 10.5px; color: var(--muted); margin-top: 2px; }
+.scrubtip .sub:empty { display: none; }
+
+/* The clock readout doubles as the UTC / local toggle. `font: inherit` does not
+   carry colour, and a button otherwise falls back to the UA's black, so the
+   colour has to be stated - including for the disabled state, which a single
+   recording uses because a mission clock has no zone to switch to. */
+button.clock {
+  appearance: none;
+  background: none;
+  color: var(--text);
+  border: 1px solid transparent;
+  border-radius: 6px;
+  font: inherit;
+  cursor: pointer;
+  padding: 2px 6px;
+  flex: 0 0 auto;
+  margin-right: 2px;
+}
+button.clock:hover:not(:disabled) { background: rgba(255, 255, 255, 0.07); border-color: var(--line); }
+button.clock:disabled { color: var(--text); cursor: default; opacity: 1; }
+button.clock .mission { color: var(--text); }
+.tbar .seglabel { overflow: hidden; text-overflow: ellipsis; }

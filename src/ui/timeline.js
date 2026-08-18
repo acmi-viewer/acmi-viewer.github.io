@@ -11,6 +11,7 @@
 // multi-day timeline draw through identical code.
 
 import { KIND } from "../parser/acmi.js";
+import { tick as tickLabel } from "./clock.js";
 
 const BINS = 900;
 
@@ -66,6 +67,8 @@ export function singleSource(replay) {
     duration: replay.duration,
     gaps: [],
     segments: [],
+    // ReferenceTime is the mission clock, not a real-world instant
+    realTime: false,
     dateAt: (t) => replay.clockAt(t),
     activity(t0v, t1v, n) {
       const a = new Float32Array(n), w = new Float32Array(n), g = new Float32Array(n);
@@ -85,6 +88,8 @@ export function timelineSource(index) {
     duration: index.duration,
     gaps: index.gaps,
     segments: index.segments,
+    // laid out on RecordingTime, so this really is wall-clock
+    realTime: true,
     dateAt: (t) => index.dateAt(t),
     activity: (a, b, n) => index.activity(a, b, n),
   };
@@ -124,15 +129,8 @@ function drawGaps(ctx, src, t0, t1, w, h, color = "rgba(0,0,0,0.55)") {
   }
 }
 
-const DAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
-
-function pad2(n) { return String(n).padStart(2, "0"); }
-
-function labelFor(date, step) {
-  if (!date) return null;
-  if (step >= 86400) return `${DAYS[date.getUTCDay()]} ${date.getUTCDate()}`;
-  if (step >= 3600) return `${DAYS[date.getUTCDay()]} ${pad2(date.getUTCHours())}:00`;
-  return `${pad2(date.getUTCHours())}:${pad2(date.getUTCMinutes())}`;
+function labelFor(date, step, real) {
+  return date ? tickLabel(date, step, real) : null;
 }
 
 function tickStep(span, targetTicks) {
@@ -155,6 +153,7 @@ export class Timeline {
     this.dragging = false;
     this.wasPlaying = false;
     this.windowListeners = [];
+    this.hoverListeners = [];
     this.follow = true;
 
     const timeAt = (e) => {
@@ -170,10 +169,12 @@ export class Timeline {
       this.player.pause();
       canvas.setPointerCapture(e.pointerId);
       this.player.seek(timeAt(e));
+      this.emitHover(timeAt(e), e);
     });
     canvas.addEventListener("pointermove", (e) => {
       this.hover = timeAt(e);
       if (this.dragging) this.player.seek(this.hover);
+      this.emitHover(this.hover, e);
     });
     const end = (e) => {
       if (!this.dragging) return;
@@ -183,7 +184,10 @@ export class Timeline {
     };
     canvas.addEventListener("pointerup", end);
     canvas.addEventListener("pointercancel", end);
-    canvas.addEventListener("pointerleave", () => { this.hover = -1; });
+    canvas.addEventListener("pointerleave", () => {
+      this.hover = -1;
+      this.emitHover(null, null);
+    });
 
     // wheel zooms the window about the cursor; shift nudges the playhead
     canvas.addEventListener("wheel", (e) => {
@@ -198,6 +202,13 @@ export class Timeline {
 
   setPlayer(p) { this.player = p; }
   onWindowChange(fn) { this.windowListeners.push(fn); }
+
+  /** Called with (time, pointerEvent), or (null, null) when the cursor leaves. */
+  onHover(fn) { this.hoverListeners.push(fn); }
+
+  emitHover(t, e) {
+    for (const fn of this.hoverListeners) fn(t, e);
+  }
 
   setSource(src) {
     this.src = src;
@@ -294,7 +305,7 @@ export class Timeline {
     ctx.stroke();
     for (let t = first; t <= t1; t += step) {
       const x = ((t - t0) / span) * w;
-      const lbl = labelFor(this.src.dateAt(t), step);
+      const lbl = labelFor(this.src.dateAt(t), step, this.src.realTime !== false);
       if (lbl && x > 18 * dpr && x < w - 18 * dpr) ctx.fillText(lbl, x + 3 * dpr, 3 * dpr);
     }
 
@@ -325,6 +336,7 @@ export class Overview {
     this.src = null;
     this.win = { t0: 0, t1: 1 };
     this.windowListeners = [];
+    this.hoverListeners = [];
     this.mode = null; // 'seek' | 'pan'
     this.grabDx = 0;
     this.hover = -1;
@@ -351,6 +363,7 @@ export class Overview {
     });
     canvas.addEventListener("pointermove", (e) => {
       this.hover = timeAt(e);
+      this.emitHover(this.hover, e);
       if (!this.mode) return;
       const t = timeAt(e);
       if (this.mode === "pan") this.moveWindowTo(t - this.grabDx);
@@ -362,13 +375,23 @@ export class Overview {
     };
     canvas.addEventListener("pointerup", end);
     canvas.addEventListener("pointercancel", end);
-    canvas.addEventListener("pointerleave", () => { this.hover = -1; });
+    canvas.addEventListener("pointerleave", () => {
+      this.hover = -1;
+      this.emitHover(null, null);
+    });
     canvas.addEventListener("dblclick", (e) => { this.player.seek(timeAt(e)); });
   }
 
   setPlayer(p) { this.player = p; }
   setSource(src) { this.src = src; }
   onWindowChange(fn) { this.windowListeners.push(fn); }
+
+  /** Called with (time, pointerEvent), or (null, null) when the cursor leaves. */
+  onHover(fn) { this.hoverListeners.push(fn); }
+
+  emitHover(t, e) {
+    for (const fn of this.hoverListeners) fn(t, e);
+  }
   setWindow(t0, t1) { this.win = { t0, t1 }; }
 
   moveWindowTo(center) {
@@ -429,7 +452,7 @@ export class Overview {
         ctx.moveTo(x, h * 0.55);
         ctx.lineTo(x, h);
         ctx.stroke();
-        const lbl = labelFor(new Date(ms), step);
+        const lbl = labelFor(new Date(ms), step, this.src.realTime !== false);
         if (lbl && x > 20 * dpr && x < w - 30 * dpr) ctx.fillText(lbl, x + 3 * dpr, 2 * dpr);
       }
     }
@@ -443,6 +466,16 @@ export class Overview {
     ctx.strokeStyle = "rgba(255,255,255,0.55)";
     ctx.lineWidth = Math.max(1, dpr);
     ctx.strokeRect(vx0 + 0.5, 0.5, vw - 1, h - 1);
+
+    if (this.hover >= 0) {
+      const hx = (this.hover / dur) * w;
+      ctx.strokeStyle = "rgba(255,255,255,0.35)";
+      ctx.lineWidth = dpr;
+      ctx.beginPath();
+      ctx.moveTo(hx + 0.5, 0);
+      ctx.lineTo(hx + 0.5, h);
+      ctx.stroke();
+    }
 
     const px = (this.player.time / dur) * w;
     ctx.fillStyle = "#ffd34d";

@@ -2,6 +2,7 @@
 
 import { KIND, KIND_NAMES, KIND_COUNT } from "../parser/acmi.js";
 import { colorOf } from "../palette.js";
+import { stamp } from "./clock.js";
 
 const GROUPS = {
   air: [KIND.PLANE, KIND.HELI],
@@ -242,7 +243,7 @@ export class ObjectList {
       row.what.textContent = `(${s.unit || "?"})`;
       const d = this.timeline.dateAt(s.t0);
       const mins = Math.max(1, Math.round((s.t1 - s.t0) / 60));
-      row.sub.textContent = `${stamp(d)} · ${mins}m`;
+      row.sub.textContent = `${d ? stamp(d) : ""} · ${mins}m`;
     }
   }
 
@@ -363,15 +364,6 @@ export class Inspector {
  */
 function firstSeen(a, i) {
   return a.tFirst ? a.tFirst[i] : a.t0[i];
-}
-
-const DAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
-
-/** Wall-clock stamp for a sortie row. */
-function stamp(d) {
-  if (!d) return "";
-  const p = (n) => String(n).padStart(2, "0");
-  return `${DAYS[d.getUTCDay()]} ${p(d.getUTCHours())}:${p(d.getUTCMinutes())}`;
 }
 
 function fmt(t) {

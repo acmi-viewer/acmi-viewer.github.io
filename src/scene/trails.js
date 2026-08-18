@@ -18,14 +18,15 @@ TRAILED[KIND.MISSILE] = 1;
 TRAILED[KIND.BOMB] = 1;
 TRAILED[KIND.SHIP] = 1;
 
-// Which kinds get a curtain. Missiles are deliberately left out: a busy
-// engagement puts dozens in the air at once and the ribbons swallow the picture
-// they are meant to clarify. Selecting one still draws its curtain, because
-// then you are looking at that missile on purpose.
+// Which kinds get a curtain: platforms, never ordnance. A busy engagement puts
+// dozens of weapons in the air at once, and their ribbons swallow the picture
+// the curtain exists to give you. Listing what is allowed rather than what is
+// excluded means anything weapon-shaped stays out by default.
+// Selecting one still draws its curtain, because then you are looking at that
+// weapon on purpose.
 const CURTAINED = new Uint8Array(16);
 CURTAINED[KIND.PLANE] = 1;
 CURTAINED[KIND.HELI] = 1;
-CURTAINED[KIND.BOMB] = 1;
 CURTAINED[KIND.SHIP] = 1;
 
 const CURTAIN_TOP_ALPHA = 0.42;

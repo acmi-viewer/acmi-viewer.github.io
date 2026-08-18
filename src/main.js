@@ -7,6 +7,7 @@ import { Timeline, Overview, singleSource, timelineSource } from "./ui/timeline.
 import { ObjectList, Inspector } from "./ui/panels.js";
 import { SingleSession, openTimeline } from "./timeline/session.js";
 import { installBuilder } from "./ui/builder.js";
+import { clockLabel, full as fullDate, toggleZone, zoneName } from "./ui/clock.js";
 import { KIND, KIND_NAMES, KIND_COUNT } from "./parser/acmi.js";
 import { colorOf } from "./palette.js";
 
@@ -37,6 +38,8 @@ const els = {
   buffering: $("buffering"),
   bufferText: $("bufferText"),
   segLabel: $("segLabel"),
+  clock: $("clock"),
+  scrubTip: $("scrubTip"),
   manifests: $("manifests"),
   manifestUrl: $("manifestUrl"),
   btnOpenManifest: $("btnOpenManifest"),
@@ -535,12 +538,16 @@ function updateTransport() {
   els.btnBack.title = `Back ${skip} s — 10 s of playback at ${sp}×`;
   els.btnFwd.title = `Forward ${skip} s — 10 s of playback at ${sp}×`;
 
+  const real = !!session && session.realTime !== false;
   const d = session && session.dateAt(player.time);
   els.clockMission.textContent = d
-    ? (session.kind === "timeline"
-      ? d.toISOString().slice(0, 16).replace("T", " ") + "Z"
-      : d.toISOString().slice(11, 19) + "Z")
+    ? clockLabel(d, session.kind === "timeline", real)
     : formatClock(player.time);
+  els.clock.disabled = !real;
+  els.clock.title = real
+    ? `Showing ${zoneName(d || new Date())} — click for ${zoneName() === "UTC" ? "local time" : "UTC"}`
+    : "Mission time, from the recording's ReferenceTime — an in-game clock, " +
+      "so there is no timezone to convert it to. Open a timeline for wall-clock time.";
 
   if (session && session.kind === "timeline") {
     const seg = session.segmentAt(player.time);
@@ -551,6 +558,11 @@ function updateTransport() {
     els.segLabel.textContent = "";
   }
 }
+
+els.clock.addEventListener("click", () => {
+  toggleZone();
+  updateTransport();
+});
 
 els.btnPlay.addEventListener("click", () => player.toggle());
 els.btnBack.addEventListener("click", () => player.step(-10));
@@ -628,6 +640,74 @@ window.addEventListener("keydown", (e) => {
     default: return;
   }
 });
+
+// --- scrubber tooltip -------------------------------------------------------
+
+const scrubTip = {
+  el: els.scrubTip,
+  when: els.scrubTip.querySelector(".when"),
+  sub: els.scrubTip.querySelector(".sub"),
+};
+
+function humanGap(seconds) {
+  if (seconds >= 86400) return `${(seconds / 86400).toFixed(1)} days`;
+  if (seconds >= 3600) {
+    const h = Math.floor(seconds / 3600);
+    const m = Math.round((seconds % 3600) / 60);
+    return m ? `${h} h ${m} min` : `${h} h`;
+  }
+  return `${Math.max(1, Math.round(seconds / 60))} min`;
+}
+
+/**
+ * Say what is under the cursor, and — because dead air between recordings is
+ * stepped over — what clicking would actually land on.
+ */
+function showScrubTip(t, e) {
+  if (t === null || !session) {
+    if (!scrubTip.el.hidden) scrubTip.el.hidden = true;
+    return;
+  }
+
+  const real = session.realTime !== false;
+  const d = session.dateAt(t);
+  scrubTip.when.textContent = d
+    ? fullDate(d, real) + (real ? "" : " mission")
+    : formatClock(t);
+
+  let sub = `${formatClock(t)} elapsed`;
+  if (session.kind === "timeline") {
+    const idx = session.index;
+    const gap = idx.gapAt(t);
+    if (gap) {
+      const to = idx.snap(t);
+      const toDate = idx.dateAt(to);
+      sub = `nothing recorded · ${humanGap(gap.seconds)} gap → jumps to ${toDate ? fullDate(toDate) : formatClock(to)}`;
+    } else {
+      const seg = idx.segmentAt(t);
+      sub = seg
+        ? `${formatClock(t)} elapsed · recording ${idx.segments.indexOf(seg) + 1}/${idx.segments.length}`
+        : `${formatClock(t)} elapsed`;
+    }
+  }
+  scrubTip.sub.textContent = sub;
+
+  if (scrubTip.el.hidden) scrubTip.el.hidden = false;
+
+  // sit above the cursor, and stay on screen at either edge
+  const pad = 14;
+  const w = scrubTip.el.offsetWidth;
+  const h = scrubTip.el.offsetHeight;
+  let x = (e ? e.clientX : 0) - w / 2;
+  let y = (e ? e.clientY : 0) - h - pad;
+  if (x < 6) x = 6;
+  if (x + w > innerWidth - 6) x = innerWidth - 6 - w;
+  if (y < 6) y = (e ? e.clientY : 0) + pad;
+  scrubTip.el.style.transform = `translate(${Math.round(x)}px, ${Math.round(y)}px)`;
+}
+
+timeline.onHover(showScrubTip);
+overview.onHover(showScrubTip);
 
 // --- hover tooltip ----------------------------------------------------------
 

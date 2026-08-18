@@ -39,7 +39,12 @@ export class SingleSession {
     return true;
   }
 
-  /** Mission clock, from the recording's own ReferenceTime. */
+  /**
+   * Mission clock, from the recording's own ReferenceTime - an in-game date,
+   * not a real-world one. `realTime` says so, and the clock is written as
+   * authored rather than converted to the viewer's zone.
+   */
+  realTime = false;
   dateAt(t) { return this.replay.clockAt(t); }
 
   segmentAt() { return null; }
@@ -170,6 +175,7 @@ export class TimelineSession {
   }
 
   /** Wall clock: the whole point of stitching by RecordingTime. */
+  realTime = true;
   dateAt(t) { return this.index.dateAt(t); }
 
   segmentAt(t) { return this.index.segmentAt(t); }

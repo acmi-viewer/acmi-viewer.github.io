@@ -286,6 +286,7 @@ export class Chunker {
     this.lon0 = Number(this.global.ReferenceLongitude) || 0;
     this.lat0 = Number(this.global.ReferenceLatitude) || 0;
     this.refEpochMs = Date.parse(this.global.ReferenceTime || "") || 0;
+    this.recEpochMs = Date.parse(this.global.RecordingTime || "") || 0;
     this.chunkStart = 0;
     this.beginChunk();
     const pending = this.headerObjects || [];
@@ -505,9 +506,13 @@ export class Chunker {
     this.actNext = 0;
 
     for (const l of this.headerLines) {
-      if (startsWith(l, "0,ReferenceTime=")) {
-        const ms = this.refEpochMs + this.chunkStart * 1000;
-        this.out.str("0,ReferenceTime=" + new Date(ms).toISOString());
+      // Both clocks belong to the chunk, not to the recording it came from:
+      // ReferenceTime because frames restart at #0, and RecordingTime because
+      // a chunk opened on its own should say when *it* starts.
+      if (startsWith(l, "0,ReferenceTime=") && this.refEpochMs) {
+        this.out.str("0,ReferenceTime=" + new Date(this.refEpochMs + this.chunkStart * 1000).toISOString());
+      } else if (startsWith(l, "0,RecordingTime=") && this.recEpochMs) {
+        this.out.str("0,RecordingTime=" + new Date(this.recEpochMs + this.chunkStart * 1000).toISOString());
       } else {
         this.out.bytes(l);
       }

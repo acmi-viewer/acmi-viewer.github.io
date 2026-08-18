@@ -222,6 +222,32 @@ positions as a multiset so it needs no id mapping to trust. On the sample
 recording that is 165,578 position comparisons with a worst deviation of 44 mm,
 which is the rounding of `lon`/`lat` to 1e-7 degrees in the keyframe.
 
+### Two clocks, and which one you are looking at
+
+ACMI carries two, and they are not the same thing:
+
+* `ReferenceTime` is the **mission** clock. Frame markers (`#t`) count seconds
+  from it, and in DCS it is usually a fictional in-game date — the recordings
+  here were flown in August but their missions are dated July and December.
+* `RecordingTime` is the **real** wall clock when the recording started.
+
+A timeline is laid out on `RecordingTime`, which is what puts restarts and gaps
+where they belong, and the transport shows real time. Click the clock to switch
+between UTC and the browser's own zone; the choice sticks, and the scrubber tick
+labels, the sortie list and the hover tooltips all follow it. The offset is
+resolved per instant rather than once, so a timeline that crosses a
+daylight-saving boundary stays honest.
+
+A single recording opened on its own has only `#t` to go on, so it shows mission
+time, marked as such and never shifted — converting an in-game clock to your
+local zone would be meaningless. Chunks advance both headers, so a chunk opened
+standalone describes its own start rather than its parent's.
+
+Hovering either scrubber shows what is under the cursor: the full date, how far
+into the timeline it is, and which recording. Over dead air between recordings
+it says so, and names the moment a click would actually land on, since playback
+steps over gaps rather than sitting in them.
+
 ## How it is put together
 
 ```
@@ -287,10 +313,11 @@ towards the ground. Rebuilding both every frame costs about 0.25 ms for a 600 s 
 indistinguishable from rebuilding the line alone.
 
 
-Missiles are trailed but never get a curtain of their own: a busy engagement
-puts dozens in the air and the ribbons swallow the picture they exist to
-clarify. Selecting one draws its curtain anyway, because then you are looking at
-that missile on purpose.
+Curtains are for platforms only — aircraft, helicopters and ships. Weapons are
+trailed but never get one: a busy engagement puts dozens of missiles and bombs
+in the air, and their ribbons swallow the picture the curtain exists to give
+you. Selecting one draws its curtain anyway, because then you are looking at
+that weapon on purpose.
 
 Across a chunk boundary a trail reads back into the previous chunk, which the
 store keeps resident for exactly this reason. Without it a unit's history would

@@ -104,10 +104,10 @@
     <div class="spacer"></div>
     <div id="buffering" class="buffering" hidden><span class="spin"></span><span id="bufferText">buffering…</span></div>
     <div id="segLabel" class="seglabel"></div>
-    <div class="clock">
+    <button id="clock" class="clock" type="button" title="Click to switch between UTC and local time">
       <span id="clockMission" class="mission">--:--:--</span>
       <span id="clockElapsed" class="elapsed">00:00:00 / 00:00:00</span>
-    </div>
+    </button>
   </div>
 </footer>
 
@@ -197,6 +197,11 @@
     </div>
     <div id="loadError" class="error" hidden></div>
   </div>
+</div>
+
+<div id="scrubTip" class="scrubtip" hidden>
+  <div class="when"></div>
+  <div class="sub"></div>
 </div>
 
 <script type="module" src="./src/main.js"></script>
