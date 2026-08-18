@@ -641,6 +641,37 @@ window.addEventListener("keydown", (e) => {
   }
 });
 
+/**
+ * Hovering a row lights up that unit's life span on both scrubbers.
+ *
+ * A chunk-backed row only knows the part of the life that falls inside the
+ * chunk in memory, so where the manifest has a sortie for the same object id it
+ * is preferred - that carries the whole flight, including the parts either side
+ * of the loaded chunk.
+ */
+function spanForRow(info) {
+  if (!info || !replay) return null;
+  if (info.sortie) return { t0: info.sortie.t0, t1: info.sortie.t1 };
+
+  const i = info.index;
+  if (!(i >= 0) || i >= replay.n) return null;
+  const a = replay.a;
+
+  if (session && session.kind === "timeline") {
+    const s = session.index.sortieById(a.objId[i]);
+    if (s) return { t0: s.t0, t1: s.t1 };
+  }
+  const base = timeBase();
+  const first = (a.tFirst ? a.tFirst[i] : a.t0[i]) + base;
+  return { t0: first, t1: a.tEnd[i] + base };
+}
+
+objectList.onHoverRow((info) => {
+  const span = spanForRow(info);
+  timeline.setHighlight(span);
+  overview.setHighlight(span);
+});
+
 // --- scrubber tooltip -------------------------------------------------------
 
 const scrubTip = {

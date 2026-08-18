@@ -28,6 +28,8 @@ export class ObjectList {
     this.allTimeEl = allTime || null;
     this.onSelect = onSelect;
     this.onSelectSortie = onSelectSortie || null;
+    this.hoverListeners = [];
+    this.hoveredEl = null;
     // when set, "whole timeline" searches the manifest's pilot index instead of
     // the chunk in memory, so a callsign can be found across days of recording
     this.timeline = null;
@@ -58,6 +60,48 @@ export class ObjectList {
       }
       this.onSelect(Number(row.dataset.i));
     });
+
+    // Delegated, because rows are recycled: binding per row would leak
+    // listeners every time the list rebuilds.
+    host.addEventListener("pointerover", (e) => {
+      const row = e.target.closest(".obj-row");
+      if (!row || row === this.hoveredEl) return;
+      this.hoveredEl = row;
+      this.emitHoverRow(row);
+    });
+    host.addEventListener("pointerleave", () => {
+      if (!this.hoveredEl) return;
+      this.hoveredEl = null;
+      this.emitHoverRow(null);
+    });
+  }
+
+  /**
+   * Called with what the cursor is over: `{sortie}` in whole-timeline mode,
+   * `{index}` for a row backed by the chunk in memory, or null on leaving.
+   */
+  onHoverRow(fn) { this.hoverListeners.push(fn); }
+
+  /**
+   * Re-report the row under a stationary cursor. The list re-sorts and recycles
+   * its rows, so without this the highlight would keep describing whichever
+   * unit happened to occupy that slot before the rebuild.
+   */
+  refreshHoverRow() {
+    if (this.hoveredEl) this.emitHoverRow(this.hoveredEl);
+  }
+
+  emitHoverRow(row) {
+    let info = null;
+    if (row && row.style.display !== "none") {
+      if (this.sorties && row.dataset.s !== undefined) {
+        const s = this.sorties[Number(row.dataset.s)];
+        if (s) info = { sortie: s };
+      } else if (row.dataset.i !== undefined) {
+        info = { index: Number(row.dataset.i) };
+      }
+    }
+    for (const fn of this.hoverListeners) fn(info);
   }
 
   /** Manifest index for whole-timeline search, or null for a single file. */
@@ -120,7 +164,11 @@ export class ObjectList {
     this.lastBuild = now;
     this.lastState = now;
 
-    if (this.wholeTimeline) { this.buildSorties(); return; }
+    if (this.wholeTimeline) {
+      this.buildSorties();
+      this.refreshHoverRow();
+      return;
+    }
     this.sorties = null;
 
     const kinds = GROUPS[this.groupEl.value] || null;
@@ -200,6 +248,8 @@ export class ObjectList {
       // same pilot apart, and what clicking a departed unit will seek to
       row.sub.textContent = fmt(firstSeen(a, i) + this.timeBase);
     }
+
+    this.refreshHoverRow();
   }
 
   /**

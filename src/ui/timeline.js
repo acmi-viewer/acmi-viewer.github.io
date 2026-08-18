@@ -133,6 +133,45 @@ function labelFor(date, step, real) {
   return date ? tickLabel(date, step, real) : null;
 }
 
+/**
+ * The band for a hovered unit's life span. Drawn over the whole visible range
+ * of whichever scrubber is asking, so the same call works for a six-hour window
+ * and for a week-long overview. A span too narrow to see is widened to a line,
+ * and one that falls outside the visible range leaves a marker on the edge it
+ * lies beyond, so hovering a row never looks like nothing happened.
+ */
+function drawHighlight(ctx, hl, t0, t1, w, h, dpr) {
+  if (!hl) return;
+  const span = Math.max(1e-6, t1 - t0);
+  const x0 = ((hl.t0 - t0) / span) * w;
+  const x1 = ((hl.t1 - t0) / span) * w;
+
+  if (x1 < 0 || x0 > w) {
+    // off to one side: mark the edge it is beyond
+    const x = x1 < 0 ? 0 : w - 3 * dpr;
+    ctx.fillStyle = "rgba(90,180,255,0.75)";
+    ctx.fillRect(x, 0, 3 * dpr, h);
+    return;
+  }
+
+  const a = Math.max(0, x0);
+  const b = Math.min(w, x1);
+  const width = Math.max(2 * dpr, b - a);
+  ctx.fillStyle = "rgba(90,180,255,0.26)";
+  ctx.fillRect(a, 0, width, h);
+
+  // a bright rule top and bottom, so the band reads even where it lies over the
+  // busiest part of the histogram
+  ctx.fillStyle = "rgba(140,210,255,0.85)";
+  ctx.fillRect(a, 0, width, Math.max(1, dpr));
+  ctx.fillRect(a, h - Math.max(1, dpr), width, Math.max(1, dpr));
+
+  ctx.fillStyle = "rgba(150,215,255,1)";
+  const edge = Math.max(1.5, 1.5 * dpr);
+  if (x0 >= 0) ctx.fillRect(x0, 0, edge, h);
+  if (x1 <= w) ctx.fillRect(x1 - edge, 0, edge, h);
+}
+
 function tickStep(span, targetTicks) {
   const steps = [1, 5, 10, 30, 60, 300, 600, 900, 1800, 3600, 7200, 10800, 21600, 43200, 86400, 172800];
   for (const s of steps) if (span / s <= targetTicks) return s;
@@ -154,6 +193,7 @@ export class Timeline {
     this.wasPlaying = false;
     this.windowListeners = [];
     this.hoverListeners = [];
+    this.highlight = null;
     this.follow = true;
 
     const timeAt = (e) => {
@@ -209,6 +249,9 @@ export class Timeline {
   emitHover(t, e) {
     for (const fn of this.hoverListeners) fn(t, e);
   }
+
+  /** Band to draw over a unit's life span, or null to clear it. */
+  setHighlight(h) { this.highlight = h || null; }
 
   setSource(src) {
     this.src = src;
@@ -309,6 +352,8 @@ export class Timeline {
       if (lbl && x > 18 * dpr && x < w - 18 * dpr) ctx.fillText(lbl, x + 3 * dpr, 3 * dpr);
     }
 
+    drawHighlight(ctx, this.highlight, t0, t1, w, h, dpr);
+
     if (this.hover >= 0 && !this.dragging) {
       const x = ((this.hover - t0) / span) * w;
       ctx.strokeStyle = "rgba(255,255,255,0.28)";
@@ -337,6 +382,7 @@ export class Overview {
     this.win = { t0: 0, t1: 1 };
     this.windowListeners = [];
     this.hoverListeners = [];
+    this.highlight = null;
     this.mode = null; // 'seek' | 'pan'
     this.grabDx = 0;
     this.hover = -1;
@@ -392,6 +438,9 @@ export class Overview {
   emitHover(t, e) {
     for (const fn of this.hoverListeners) fn(t, e);
   }
+
+  /** Band to draw over a unit's life span, or null to clear it. */
+  setHighlight(h) { this.highlight = h || null; }
   setWindow(t0, t1) { this.win = { t0, t1 }; }
 
   moveWindowTo(center) {
@@ -466,6 +515,9 @@ export class Overview {
     ctx.strokeStyle = "rgba(255,255,255,0.55)";
     ctx.lineWidth = Math.max(1, dpr);
     ctx.strokeRect(vx0 + 0.5, 0.5, vw - 1, h - 1);
+
+    // after the viewport wash, which would otherwise sit on top of it
+    drawHighlight(ctx, this.highlight, 0, dur, w, h, dpr);
 
     if (this.hover >= 0) {
       const hx = (this.hover / dur) * w;

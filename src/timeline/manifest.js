@@ -115,6 +115,22 @@ export class TimelineIndex {
     this.sortieCount = this.pilots.reduce((a, p) => a + p.sorties.length, 0);
   }
 
+  /**
+   * The sortie an object id belongs to, or null. Object ids are handed out by
+   * the chunker and unique across the timeline, so this turns a row in the
+   * object list - which only knows about the chunk in memory - into the unit's
+   * full life span, including the part outside the loaded chunk.
+   */
+  sortieById(id) {
+    if (!this.byGid) {
+      this.byGid = new Map();
+      for (const p of this.pilots) {
+        for (const s of p.sorties) this.byGid.set(s.id, { pilot: p.name, ...s });
+      }
+    }
+    return this.byGid.get(id) || null;
+  }
+
   totalBytes() { let s = 0; for (let i = 0; i < this.count; i++) s += this.bytes[i]; return s; }
 
   /** Wall-clock date for a relative time. */

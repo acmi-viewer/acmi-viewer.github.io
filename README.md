@@ -32,7 +32,7 @@ gzip are all read directly — nothing is unpacked to disk.
 | `Space` | play / pause |
 | `←` `→` | skip 5 s of playback (hold `Shift` for 60 s) |
 | `,` `.` | step exactly one second |
-| `-` `+` | playback speed, 0.1× to 128× |
+| `-` `+` | playback speed, 0.1× to 128× (starts at 8×) |
 | `Home` `End` | jump to start / end |
 | `[` `]` | widen / narrow the scrubber window (timelines) |
 | `F` | follow the selected unit |
@@ -178,6 +178,14 @@ that alone runs past a thousand, which on a week of recording it does not; the
 busiest name in the sample timeline has 180. The count says which case you are
 in: `180 sorties` means all of them, `1000 of 2862 sorties` means the list was
 windowed onto the playhead rather than truncated from day one.
+
+Hovering a row lights that unit's flight up on both scrubbers as a band from
+takeoff to the end of its track — you can run down the list and watch when each
+one was up without clicking anything. Where the manifest has a sortie for the
+same object the band uses that, so it covers the whole flight rather than the
+slice that happens to be in the loaded chunk; a flight that lies outside the
+current window leaves a marker on the edge it is beyond, so hovering never looks
+like nothing happened.
 
 Object ids are unique across the whole timeline, so a selection survives every
 chunk boundary: the unit you are following stays followed as the pieces change

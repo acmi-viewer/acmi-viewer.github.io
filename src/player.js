@@ -4,12 +4,20 @@
 
 export const SPEEDS = [0.1, 0.25, 0.5, 1, 2, 4, 8, 16, 32, 64, 128];
 
+/**
+ * Where playback starts. A server recording is hours of loiter punctuated by a
+ * few minutes that matter, so real time is the wrong place to begin; 8x covers
+ * an hour of flying in seven and a half minutes and still reads as motion
+ * rather than a slideshow.
+ */
+export const DEFAULT_SPEED = 8;
+
 export class Player {
   constructor(duration) {
     this.duration = duration;
     this.time = 0;
     this.playing = false;
-    this.speedIndex = SPEEDS.indexOf(1);
+    this.speedIndex = Math.max(0, SPEEDS.indexOf(DEFAULT_SPEED));
     this.loop = false;
     this.last = 0;
     this.stalled = false;
