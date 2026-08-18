@@ -167,7 +167,7 @@ function drawHighlight(ctx, hl, t0, t1, w, h, dpr) {
   const a = Math.max(0, x0);
   const b = Math.min(w, x1);
   const width = Math.max(2 * dpr, b - a);
-  ctx.fillStyle = "rgba(90,180,255,0.26)";
+  ctx.fillStyle = "rgba(90,180,255,0.34)";
   ctx.fillRect(a, 0, width, h);
 
   // a bright rule top and bottom, so the band reads even where it lies over the

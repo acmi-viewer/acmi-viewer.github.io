@@ -38,6 +38,7 @@ export class ObjectList {
     this.now = 0; // timeline seconds, for presence in whole-timeline mode
     this.replay = null;
     this.selected = -1;
+    this.selectedId = 0; // timeline-wide, so sortie rows can match it too
     this.rows = [];
     this.shownCount = 0;
     this.dirty = true;
@@ -136,10 +137,25 @@ export class ObjectList {
    */
   markDirty() { this.dirty = true; }
 
-  setSelected(i) {
-    if (this.selected === i) return;
+  /**
+   * @param {number} i index into the chunk in memory, or -1
+   * @param {number} [id] the object's timeline-wide id, which is what a sortie
+   *   row can be matched against - it has no chunk index of its own
+   */
+  setSelected(i, id = 0) {
+    if (this.selected === i && this.selectedId === id) return;
     this.selected = i;
-    for (const row of this.rows) row.el.classList.toggle("selected", row.i === i);
+    this.selectedId = id;
+    // a unit that just died drops out of the filters, so rebuild to pin it
+    this.dirty = true;
+    for (const row of this.rows) {
+      row.el.classList.toggle("selected", this.isSelectedRow(row));
+    }
+  }
+
+  isSelectedRow(row) {
+    if (row.sortieId) return this.selectedId !== 0 && row.sortieId === this.selectedId;
+    return row.i >= 0 && row.i === this.selected;
   }
 
   /**
@@ -205,6 +221,14 @@ export class ObjectList {
       found.sort((x, y) => (firstSeen(a, x) - firstSeen(a, y)) || r.label(x).localeCompare(r.label(y)));
     }
 
+    // Whatever is being watched stays listed even when the filters would drop
+    // it - a unit that dies mid-sortie should not simply vanish from under the
+    // cursor. It is pinned to the top precisely because it no longer belongs
+    // anywhere in the sort.
+    if (this.selected >= 0 && this.selected < r.n && !found.includes(this.selected)) {
+      found.unshift(this.selected);
+    }
+
     const shown = found.slice(0, MAX_ROWS);
     this.countEl.textContent = found.length > shown.length
       ? `${shown.length} of ${found.length}+`
@@ -236,6 +260,7 @@ export class ObjectList {
       row.i = i;
       row.el.dataset.i = String(i);
       delete row.el.dataset.s;
+      row.sortieId = 0;
       row.el.classList.toggle("selected", i === this.selected);
       row.gone = !r.isActive(i);
       row.el.classList.toggle("gone", row.gone);
@@ -269,6 +294,12 @@ export class ObjectList {
       near: this.now,
     });
     const list = res.sorties;
+    // same rule here: keep the watched sortie on screen even when the query or
+    // the window would leave it out
+    if (this.selectedId && !list.some((x) => x.id === this.selectedId)) {
+      const own = this.timeline.sortieById(this.selectedId);
+      if (own) list.unshift(own);
+    }
     this.sorties = list;
 
     const noun = airborneOnly ? "airborne" : (res.total === 1 ? "sortie" : "sorties");
@@ -305,7 +336,8 @@ export class ObjectList {
       row.t1 = s.t1;
       row.el.dataset.s = String(k);
       delete row.el.dataset.i;
-      row.el.classList.remove("selected");
+      row.sortieId = s.id;
+      row.el.classList.toggle("selected", s.id === this.selectedId);
       row.gone = t < s.t0 || t > s.t1;
       row.el.classList.toggle("gone", row.gone);
       row.dot.style.background = "#" + colorOf(s.color).toString(16).padStart(6, "0");

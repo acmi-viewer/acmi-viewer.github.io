@@ -173,7 +173,8 @@ function select(i) {
   selectedId = i >= 0 && replay ? replay.a.objId[i] : 0;
   viewer.select(i);
   inspector.select(i);
-  objectList.setSelected(i);
+  objectList.setSelected(i, selectedId);
+  refreshHighlight();
   if (i < 0) {
     els.optFollow.checked = false;
     viewer.setFollow(false);
@@ -339,8 +340,9 @@ function beginSession(s) {
       // but stop pointing the highlight at an index from the old chunk
       viewer.select(-1);
       inspector.select(-1);
-      objectList.setSelected(-1);
+      objectList.setSelected(-1, selectedId);
     }
+    refreshHighlight();
   });
 
   const m = replay.meta;
@@ -670,10 +672,34 @@ function spanForRow(info) {
   return { t0: first, t1: a.tEnd[i] + base };
 }
 
-objectList.onHoverRow((info) => {
-  const span = spanForRow(info);
+/** The life span of whatever is selected, by its timeline-wide id. */
+function spanForSelection() {
+  if (!selectedId || !replay) return null;
+  if (session && session.kind === "timeline") {
+    const s = session.index.sortieById(selectedId);
+    if (s) return { t0: s.t0, t1: s.t1 };
+  }
+  const i = replay.indexOfId(selectedId);
+  return i >= 0 ? spanForRow({ index: i }) : null;
+}
+
+// What the cursor is over in the object list, or null.
+let hoveredRowInfo = null;
+
+/**
+ * Hovering a row wins, because it is momentary and deliberate. With nothing
+ * hovered the band falls back to whatever is being watched, so the unit you are
+ * following keeps its flight marked out on both scrubbers.
+ */
+function refreshHighlight() {
+  const span = spanForRow(hoveredRowInfo) || spanForSelection();
   timeline.setHighlight(span);
   overview.setHighlight(span);
+}
+
+objectList.onHoverRow((info) => {
+  hoveredRowInfo = info;
+  refreshHighlight();
 });
 
 // --- scrubber tooltip -------------------------------------------------------

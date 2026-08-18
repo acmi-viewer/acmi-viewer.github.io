@@ -183,13 +183,21 @@ busiest name in the sample timeline has 180. The count says which case you are
 in: `180 sorties` means all of them, `1000 of 2862 sorties` means the list was
 windowed onto the playhead rather than truncated from day one.
 
+Whatever is being watched stays in the list even once the filters would drop it,
+pinned to the top and still marked — a unit that dies mid-sortie should not
+vanish from under the cursor while you are still looking at it. It leaves when
+you select something else, or nothing.
+
 Hovering a row lights that unit's flight up on both scrubbers as a band from
 takeoff to the end of its track — you can run down the list and watch when each
-one was up without clicking anything. Where the manifest has a sortie for the
-same object the band uses that, so it covers the whole flight rather than the
-slice that happens to be in the loaded chunk; a flight that lies outside the
-current window leaves a marker on the edge it is beyond, so hovering never looks
-like nothing happened.
+one was up without clicking anything. With nothing hovered the band falls back
+to whatever is selected, so the unit you are following keeps its flight marked
+out while you watch it. Where the manifest has a sortie for the same object the
+band uses that, so it covers the whole flight rather than the slice that happens
+to be in the loaded chunk, and it survives chunk boundaries because it is keyed
+on the object's timeline-wide id rather than its index. A flight that lies
+outside the current window leaves a marker on the edge it is beyond, so the band
+never simply vanishes.
 
 Object ids are unique across the whole timeline, so a selection survives every
 chunk boundary: the unit you are following stays followed as the pieces change

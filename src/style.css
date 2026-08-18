@@ -195,6 +195,9 @@ select { flex: 0 0 108px; }
 .obj-row:hover { background: rgba(255, 255, 255, 0.05); }
 .obj-row.selected { background: var(--accent-dim); border-left-color: var(--accent); }
 .obj-row.gone { opacity: 0.42; }
+/* The unit being watched stays listed after it dies, so it has to stay readable
+   rather than fading out with the rest of the departed. */
+.obj-row.selected.gone { opacity: 0.85; border-left-style: dashed; }
 .obj-row .dot { width: 8px; height: 8px; border-radius: 50%; background: #888; }
 .obj-row .nm { display: flex; align-items: baseline; gap: 5px; overflow: hidden; }
 .obj-row .who { flex: 0 1 auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
