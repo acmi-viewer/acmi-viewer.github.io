@@ -328,6 +328,10 @@ kbd {
 
 .loader-card {
   width: min(560px, 100%);
+  /* a data/ folder full of recordings makes a long list — the list scrolls,
+     and the card itself never grows past the viewport */
+  max-height: calc(100vh - 48px);
+  overflow-y: auto;
   background: var(--panel-solid);
   border: 1px solid var(--line);
   border-radius: 12px;
@@ -338,7 +342,17 @@ kbd {
 .lead { color: var(--muted); margin: 6px 0 18px; }
 code { font: 12px ui-monospace, Menlo, Consolas, monospace; background: rgba(255,255,255,0.07); padding: 1px 5px; border-radius: 4px; }
 
-.recordings { display: grid; gap: 6px; margin-bottom: 14px; }
+.recordings {
+  display: grid;
+  /* minmax(0, …) caps the track at the card's width, so a tile with a long
+     label ellipsizes instead of pushing the whole column out of the card */
+  grid-template-columns: minmax(0, 1fr);
+  gap: 6px;
+  margin-bottom: 14px;
+  max-height: 42vh;
+  overflow-y: auto;
+}
+.recordings[hidden] { display: none; }
 .rec {
   display: flex;
   justify-content: space-between;
@@ -356,7 +370,7 @@ code { font: 12px ui-monospace, Menlo, Consolas, monospace; background: rgba(255
 }
 .rec:hover { border-color: var(--accent); background: var(--accent-dim); }
 .rec .nm { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.rec .sz { color: var(--muted); font-size: 11.5px; white-space: nowrap; }
+.rec .sz { color: var(--muted); font-size: 11.5px; white-space: nowrap; flex-shrink: 0; }
 
 .dropzone {
   display: grid;

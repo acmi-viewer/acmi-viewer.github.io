@@ -117,22 +117,12 @@
     <p class="lead">Tacview <code>.acmi</code> flight recordings, rendered in the browser.</p>
 
     <div class="tabs" id="tabs">
-      <button class="tab on" data-tab="single">Open a recording</button>
-      <button class="tab" data-tab="timeline">Open a timeline</button>
+      <button class="tab on" data-tab="timeline">Open a timeline</button>
+      <button class="tab" data-tab="single">Open a recording</button>
       <button class="tab" data-tab="build">Build a timeline</button>
     </div>
 
-    <section class="tabpane on" data-pane="single">
-      <p class="hint">One recording, loaded whole. Best for a single mission.</p>
-      <div id="recordings" class="recordings"><div class="muted">Looking for recordings…</div></div>
-      <label class="dropzone" id="dropzone">
-        <input type="file" id="fileInput" accept=".acmi,.zip,.txt" hidden>
-        <strong>Drop a .acmi file here</strong>
-        <span>or click to browse — plain text, .zip.acmi and gzip all work</span>
-      </label>
-    </section>
-
-    <section class="tabpane" data-pane="timeline">
+    <section class="tabpane on" data-pane="timeline">
       <p class="hint">
         A manifest stitches many recordings into one continuous timeline and
         streams the pieces on demand, so days of flying open in seconds.
@@ -146,6 +136,16 @@
         <input type="file" id="manifestInput" accept=".json,application/json" hidden>
         <strong>…or drop a manifest.json here</strong>
         <span>chunks are fetched from wherever the manifest points</span>
+      </label>
+    </section>
+
+    <section class="tabpane" data-pane="single">
+      <p class="hint">One recording, loaded whole. Best for a single mission.</p>
+      <div id="recordings" class="recordings"><div class="muted">Looking for recordings…</div></div>
+      <label class="dropzone" id="dropzone">
+        <input type="file" id="fileInput" accept=".acmi,.zip,.txt" hidden>
+        <strong>Drop a .acmi file here</strong>
+        <span>or click to browse — plain text, .zip.acmi and gzip all work</span>
       </label>
     </section>
 

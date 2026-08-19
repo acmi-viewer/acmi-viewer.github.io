@@ -413,6 +413,18 @@ function tile(label, sub, onClick) {
   return b;
 }
 
+/**
+ * Timelines offered on the static build, where there is no server to list
+ * `data/`. The chunks stream from wherever the manifest lives.
+ */
+const HOSTED_TIMELINES = [
+  {
+    name: "SPS-Contention-Syria-Modern-E1",
+    url: "https://pub-d3faf58a4f4a438d95669bbdb40b4ed9.r2.dev/manifest.json",
+    sub: "6.3 days · 25 recordings · 1825 chunks · streamed from Cloudflare R2",
+  },
+];
+
 async function listSources() {
   try {
     const res = await fetch("api/recordings");
@@ -421,6 +433,7 @@ async function listSources() {
     const recordings = Array.isArray(data) ? data : (data.recordings || []);
     const timelines = Array.isArray(data) ? [] : (data.timelines || []);
 
+    els.recordings.hidden = false;
     els.recordings.textContent = "";
     if (!recordings.length) {
       els.recordings.innerHTML = '<div class="muted">No files in <code>data/</code> — drop one below.</div>';
@@ -433,8 +446,8 @@ async function listSources() {
     els.manifests.textContent = "";
     if (!timelines.length) {
       els.manifests.innerHTML =
-        '<div class="muted">No timelines under <code>data/</code> yet — build one in the next tab, ' +
-        'or point at a URL below.</div>';
+        '<div class="muted">No timelines under <code>data/</code> yet — build one in the ' +
+        '“Build a timeline” tab, or point at a URL below.</div>';
     } else {
       for (const t of timelines) {
         els.manifests.appendChild(tile(
@@ -445,10 +458,15 @@ async function listSources() {
       }
     }
   } catch {
-    els.recordings.innerHTML =
-      '<div class="muted">Serve the folder with <code>deno task serve</code> to list <code>data/</code>.</div>';
-    els.manifests.innerHTML =
-      '<div class="muted">Serve the folder to discover timelines, or paste a manifest URL below.</div>';
+    // No local server, so nothing on disk can be listed: this is the static
+    // build (GitHub Pages). Recordings are upload-only, and the timeline tab
+    // offers the hosted demos instead of a data/ scan.
+    els.recordings.textContent = "";
+    els.recordings.hidden = true;
+    els.manifests.textContent = "";
+    for (const t of HOSTED_TIMELINES) {
+      els.manifests.appendChild(tile(t.name, t.sub, () => loadTimelineFrom(t.url)));
+    }
   }
 }
 listSources();
