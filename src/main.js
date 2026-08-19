@@ -56,8 +56,6 @@ const els = {
   objList: $("objList"),
   objSearch: $("objSearch"),
   objActive: $("objActive"),
-  objAllTime: $("objAllTime"),
-  objAllTimeWrap: $("objAllTimeWrap"),
   objGroup: $("objGroup"),
   objCount: $("objCount"),
   layers: $("layers"),
@@ -99,7 +97,6 @@ const objectList = new ObjectList(els.objList, {
   activeOnly: els.objActive,
   group: els.objGroup,
   count: els.objCount,
-  allTime: els.objAllTime,
 }, (i) => {
   // A departed unit still has a track: jump to the moment it appears so
   // clicking a past life actually shows you that life. `tFirst` can point back
@@ -325,7 +322,6 @@ function beginSession(s) {
   els.zoomWrap.hidden = !isTimeline;
   // the transport grows by the height of the overview strip
   document.documentElement.style.setProperty("--bottom-h", isTimeline ? "126px" : "92px");
-  els.objAllTimeWrap.hidden = !isTimeline;
   objectList.setTimeline(isTimeline ? s.index : null);
 
   timeline.onWindowChange((t0, t1) => { overview.setWindow(t0, t1); updateZoomLabel(); });

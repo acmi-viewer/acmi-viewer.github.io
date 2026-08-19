@@ -19,23 +19,22 @@ const STATE_INTERVAL = 150; // ms between cheap present/absent refreshes
 const REBUILD_INTERVAL = 400; // ms between full rebuilds while filtering on presence
 
 export class ObjectList {
-  constructor(host, { search, activeOnly, group, count, allTime }, onSelect, onSelectSortie) {
+  constructor(host, { search, activeOnly, group, count }, onSelect, onSelectSortie) {
     this.host = host;
     this.searchEl = search;
     this.activeOnlyEl = activeOnly;
     this.groupEl = group;
     this.countEl = count;
-    this.allTimeEl = allTime || null;
     this.onSelect = onSelect;
     this.onSelectSortie = onSelectSortie || null;
     this.hoverListeners = [];
     this.hoveredEl = null;
-    // when set, "whole timeline" searches the manifest's pilot index instead of
-    // the chunk in memory, so a callsign can be found across days of recording
+    // the manifest's sortie index, when there is one; the roster is read from
+    // here rather than from the chunk in memory
     this.timeline = null;
     this.timeBase = 0;
     this.sorties = null;
-    this.now = 0; // timeline seconds, for presence in whole-timeline mode
+    this.now = 0; // timeline seconds, for presence and for the roster window
     this.replay = null;
     this.selected = -1;
     this.selectedId = 0; // timeline-wide, so sortie rows can match it too
@@ -51,7 +50,6 @@ export class ObjectList {
     search.addEventListener("input", mark);
     activeOnly.addEventListener("change", mark);
     group.addEventListener("change", mark);
-    if (this.allTimeEl) this.allTimeEl.addEventListener("change", mark);
 
     host.addEventListener("click", (e) => {
       const row = e.target.closest(".obj-row");
@@ -102,10 +100,6 @@ export class ObjectList {
     let info = null;
     if (row && row.style.display !== "none") {
       if (row.dataset.pin === "1" && this.snapshot) {
-        if (this.onSelectSortie) this.onSelectSortie(this.snapshot);
-        return;
-      }
-      if (row.dataset.pin === "1" && this.snapshot) {
         info = { sortie: this.snapshot };
       } else if (this.sorties && row.dataset.s !== undefined) {
         const s = this.sorties[Number(row.dataset.s)];
@@ -130,8 +124,20 @@ export class ObjectList {
     this.dirty = true;
   }
 
+  /**
+   * Which of the two things the list is showing.
+   *
+   * With "Present now" ticked it is everything alive at the playhead, read from
+   * the chunk in memory - all kinds, and the kind filter applies. Untick it and
+   * "everything" has to mean something: over a chunk it would be an arbitrary
+   * five minutes, so it means the timeline's roster of sorties instead. A search
+   * always goes to the roster, because typing a callsign means "find this
+   * across the recording", not "is it here right now".
+   */
   get wholeTimeline() {
-    return !!(this.timeline && this.allTimeEl && this.allTimeEl.checked);
+    if (!this.timeline) return false; // a single recording is its own scope
+    if (this.searchEl.value.trim()) return true;
+    return !this.activeOnlyEl.checked;
   }
 
   setReplay(r) {
@@ -206,7 +212,26 @@ export class ObjectList {
     this.lastBuild = now;
     this.lastState = now;
 
-    if (this.wholeTimeline) {
+    // Grey out whichever controls the current mode has nothing to do with,
+    // rather than leaving them live and silently ignored.
+    const roster = this.wholeTimeline;
+    const searching = !!this.searchEl.value.trim();
+    this.groupEl.disabled = roster;
+    this.groupEl.title = roster
+      ? "The timeline roster lists flown sorties, so there is no kind to filter by"
+      : "";
+    // A search always goes to the roster, so presence has nothing left to
+    // filter. Not so in a single recording, where a search still narrows what
+    // is in front of you and the box keeps working.
+    const presenceInert = roster && searching;
+    this.activeOnlyEl.disabled = presenceInert;
+    const label = this.activeOnlyEl.closest("label");
+    if (label) {
+      label.title = presenceInert
+        ? "A search covers the whole timeline, so there is no “now” to narrow to"
+        : "";
+    }
+    if (roster) {
       this.buildSorties();
       this.refreshHoverRow();
       return;
@@ -316,15 +341,7 @@ export class ObjectList {
    */
   buildSorties() {
     const q = this.searchEl.value.trim();
-    // "Present now" narrows to whoever is airborne, but a search means "find
-    // this across the timeline" - filtering that down to the current instant
-    // would answer a question nobody asked. Absent matches still grey out.
-    const airborneOnly = this.activeOnlyEl.checked && !q;
-    const res = this.timeline.searchSorties(q, {
-      limit: MAX_ROWS,
-      at: airborneOnly ? this.now : undefined,
-      near: this.now,
-    });
+    const res = this.timeline.searchSorties(q, { limit: MAX_ROWS, near: this.now });
     const list = res.sorties;
     // same rule here: keep the watched sortie on screen even when the query or
     // the window would leave it out
@@ -334,7 +351,7 @@ export class ObjectList {
     }
     this.sorties = list;
 
-    const noun = airborneOnly ? "airborne" : (res.total === 1 ? "sortie" : "sorties");
+    const noun = res.total === 1 ? "sortie" : "sorties";
     this.countEl.textContent = res.windowed
       ? `${list.length} of ${res.total} ${noun}`
       : `${res.total} ${noun}`;

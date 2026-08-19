@@ -173,15 +173,28 @@ do per-chunk — a sortie's span is in the manifest, so presence is a comparison
 rather than a lookup, and refreshing the whole visible list costs about half a
 microsecond.
 
-**Present now** narrows the list to whoever is airborne, but only while the
-search box is empty: typing a callsign means "find this across the timeline", so
-the search answers that and lets the greying show which of the results are up
-right now. The row cap applies to matches, not to the timeline, and it applies
-after the query — searching a callsign returns every sortie they flew unless
-that alone runs past a thousand, which on a week of recording it does not; the
-busiest name in the sample timeline has 180. The count says which case you are
-in: `180 sorties` means all of them, `1000 of 2862 sorties` means the list was
-windowed onto the playhead rather than truncated from day one.
+The list shows one of two things, and a single checkbox picks which.
+
+**Present now** — the default — lists everything alive at the playhead, read
+from the recording itself: aircraft, ships, ground units, whatever the kind
+filter allows. Untick it and "everything" has to mean something; over one chunk
+that would be an arbitrary five minutes, so it means the timeline's **roster of
+sorties** instead — every flight anyone flew, windowed onto the playhead. The
+kind filter greys out there, because a roster of sorties has no kinds to sort by.
+
+Typing in the search box always goes to the roster, whatever the checkbox says:
+a callsign means "find this across the recording", not "is it here right now" —
+so the checkbox greys out too, rather than sitting there being ignored.
+The row cap applies to matches, after the query — searching a callsign returns
+every sortie they flew unless that alone runs past a thousand, which on a week
+of recording it does not; the busiest name in the sample timeline has 180. The
+count says which case you are in: `180 sorties` means all of them, `1000 of
+2862 sorties` means the list was windowed onto the playhead rather than
+truncated from day one. That window is ±500 sorties around the playhead, so it
+covers eight to twelve hours of wall clock depending on how busy the server was.
+
+A single recording has no roster to fall back on, so there the checkbox is a
+plain presence filter over the whole file.
 
 Whatever is being watched stays in the list even once the filters would drop it,
 pinned to the top and still marked — a unit that dies mid-sortie should not
