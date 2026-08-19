@@ -207,8 +207,29 @@ underneath it.
 
 ### Sharing a moment
 
-`#timeline=<manifest url>&t=<seconds>` opens a timeline at a moment, and
-`#recording=<acmi url>` opens a single file. Both work as links.
+The address bar tracks what is on screen, so the URL sitting in it is always the
+link that would show someone else the same thing:
+
+```
+#timeline=<manifest url>&t=<seconds>&sel=<object id>
+#recording=<acmi url>&t=<seconds>&sel=<object id>
+```
+
+`t` is seconds from the start of the timeline, or of the recording — the same
+clock the transport shows, not a Unix time. `sel` is the timeline-wide id of the
+selected unit, and is left out when nothing is selected; opening a link that
+carries one selects that unit, puts it in the inspector and follows it, waiting
+for the chunk it lives in if the moment is somewhere else in the timeline.
+
+The bar is rewritten about once a second through `replaceState` rather than by
+assigning to `location.hash`: assigning would stack a history entry for every
+second of playback and fire `hashchange` straight back into the loader. Editing
+`t` in the bar by hand seeks the session already open instead of tearing it down
+and fetching the manifest again, and only a different source reloads.
+
+A recording opened from your own disk, and a manifest dropped in as a file, get
+no link at all — neither means anything in another browser — so the bar is
+cleared rather than left pointing at whatever was open before.
 
 ### Manifest
 

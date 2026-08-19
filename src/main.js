@@ -93,6 +93,9 @@ let replay = null;
 let player = new Player(1);
 // the global object id of the selection, so it survives a chunk change
 let selectedId = 0;
+// where the current session came from, when that is a URL someone else could
+// open; null for anything loaded off this machine
+let shareSource = null;
 
 const timeline = new Timeline(els.timeline, player);
 const overview = new Overview(els.overview, player);
@@ -283,6 +286,7 @@ function loadFailed(msg) {
 
 /** Load one recording, whole, into memory. */
 function loadSingle(source) {
+  setShareSource("recording", source.url);
   progress("Starting…", 0);
   if (worker) worker.terminate();
   worker = new Worker(new URL("./parser/worker.js", import.meta.url), {
@@ -323,6 +327,7 @@ function loadSingle(source) {
 
 /** Open a chunked timeline from a manifest URL. */
 async function loadTimelineFrom(url) {
+  setShareSource("timeline", url);
   progress("Reading manifest…", 0);
   try {
     const s = await openTimeline(url, (m) => {
@@ -618,32 +623,99 @@ async function openManifestFile(file) {
 installBuilder({ humanBytes, humanSpan, onBuilt: () => listSources() });
 
 /**
- * Deep links: `#timeline=<manifest url>` or `#recording=<acmi url>`, with an
- * optional `&t=<seconds>` to land on a moment. Makes a particular point in a
- * week of recording something you can send to someone.
+ * Deep links: `#timeline=<manifest url>` or `#recording=<acmi url>`, with
+ * `&t=<seconds>` for the moment and `&sel=<object id>` for the unit being
+ * watched. The address bar is kept on all three as playback runs, so the URL
+ * sitting in the bar is always the link that would show someone else what is
+ * on screen right now.
  */
+
+let hashT = -1;
+let hashSel = -1;
+let hashAt = 0;
+
+/** Escape only what would break the hash parse - a readable link is the point. */
+const encHash = (s) => s.replace(/[#&+%\s]/g, (c) => encodeURIComponent(c));
+
+/**
+ * Remember where a session came from. A file picked off disk, and the blob a
+ * dropped manifest is handed to the loader through, mean nothing outside this
+ * browser: those get no link at all, and the stale one is cleared rather than
+ * left in the bar pointing at whatever was open before.
+ */
+function setShareSource(kind, url) {
+  shareSource = url && !/^blob:/i.test(url) ? { kind, url } : null;
+  hashT = -1;
+  hashSel = -1;
+  if (!shareSource && location.hash) {
+    history.replaceState(null, "", location.pathname + location.search);
+  }
+}
+
+/**
+ * `replaceState`, not `location.hash`: assigning to the hash would stack a
+ * history entry for every update and fire `hashchange` straight back into the
+ * loader. Once a second is current enough for something you copy out of the
+ * bar, and stays well inside the rate limits browsers put on history writes.
+ */
+function syncHash(now) {
+  if (!shareSource || !session || now - hashAt < 1000) return;
+  hashAt = now;
+  const t = Math.round(player.time);
+  const sel = selectedId || 0;
+  if (t === hashT && sel === hashSel) return;
+  hashT = t;
+  hashSel = sel;
+  history.replaceState(
+    null,
+    "",
+    `#${shareSource.kind}=${encHash(shareSource.url)}&t=${t}` +
+      (sel ? `&sel=${sel}` : ""),
+  );
+}
+
+/** Land on the moment, and the unit, a link asked for. */
+function applyDeepLink(t, sel) {
+  if (Number.isFinite(sel) && sel > 0) {
+    // arriving on a link to a unit means you came to watch that unit
+    els.optFollow.checked = true;
+    pendingSelectId = sel;
+  }
+  if (Number.isFinite(t) && t > 0) player.seek(t);
+}
+
+/**
+ * Run `fn` once a session other than `prev` has finished loading. Bounded, so
+ * a load that fails leaves nothing ticking behind it.
+ */
+function afterSession(prev, fn) {
+  let left = 2000; // ~2 minutes of 60 ms ticks
+  const tick = () => {
+    if (session && session !== prev) fn();
+    else if (left-- > 0) setTimeout(tick, 60);
+  };
+  setTimeout(tick, 60);
+}
+
 function openFromHash() {
   const h = new URLSearchParams(location.hash.slice(1));
+  const url = h.get("timeline") || h.get("recording");
+  if (!url) return false;
   const at = Number(h.get("t"));
-  const seekLater = (t) => {
-    if (!Number.isFinite(t) || t <= 0) return;
-    const tick = () => {
-      if (session) player.seek(t);
-      else setTimeout(tick, 60);
-    };
-    setTimeout(tick, 60);
-  };
-  if (h.get("timeline")) {
-    loadTimelineFrom(h.get("timeline"));
-    seekLater(at);
+  const sel = Number(h.get("sel"));
+
+  // Already showing this source: someone edited the moment in the bar, or
+  // followed a link into the recording they are watching anyway. Move the
+  // playhead rather than tearing the session down and fetching it all again.
+  if (session && shareSource && shareSource.url === url) {
+    applyDeepLink(at, sel);
     return true;
   }
-  if (h.get("recording")) {
-    loadSingle({ url: h.get("recording") });
-    seekLater(at);
-    return true;
-  }
-  return false;
+  const prev = session;
+  if (h.get("timeline")) loadTimelineFrom(url);
+  else loadSingle({ url });
+  afterSession(prev, () => applyDeepLink(at, sel));
+  return true;
 }
 openFromHash();
 window.addEventListener("hashchange", openFromHash);
@@ -1054,6 +1126,8 @@ function frame(now) {
   if (session.kind === "timeline") overview.draw();
   objectList.update(now, player.time);
   inspector.update(now);
+
+  syncHash(now);
 
   fpsAcc += performance.now() - t0;
   fpsN++;
