@@ -33,6 +33,11 @@ export class TimelineIndex {
     this.url = url;
     this.title = manifest.title || "Timeline";
     this.world = manifest.world;
+    // The manifest keeps `bounds` and `world.origin` in the same raw projected
+    // metres the chunker measured them in. The scene is recentred on that
+    // origin, so the bounds have to be shifted to match or the camera frames a
+    // point one whole origin away from the data - on this timeline, 800 km off
+    // in a world 400 km across.
     this.bounds = manifest.bounds;
     this.maxAlive = manifest.maxAlive;
     this.chunkSeconds = manifest.chunkSeconds;

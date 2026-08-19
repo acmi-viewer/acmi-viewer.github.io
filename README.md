@@ -229,7 +229,10 @@ recording is still a pure append.
 
 ```
 world          reference lat/lon plus the shared scene origin
-bounds         over every recording, so the world sizes once
+bounds         over every recording, so the world sizes once. Written already
+               recentred on `origin`, in the same frame the renderer works in -
+               the chunker measures in raw projected metres and converts once,
+               rather than leaving every reader to remember to
 maxAlive       peak concurrent objects per kind, for instance capacity
 segments       one per source recording: name, wall clock, span
 chunks         t0, t1, url, size, object count, activity samples

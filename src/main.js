@@ -3,11 +3,21 @@
 import { Replay } from "./replay.js";
 import { Player, formatClock } from "./player.js";
 import { Viewer } from "./scene/viewer.js";
-import { Timeline, Overview, singleSource, timelineSource } from "./ui/timeline.js";
+import {
+  Timeline,
+  Overview,
+  singleSource,
+  timelineSource,
+} from "./ui/timeline.js";
 import { ObjectList, Inspector } from "./ui/panels.js";
 import { SingleSession, openTimeline } from "./timeline/session.js";
 import { installBuilder } from "./ui/builder.js";
-import { clockLabel, full as fullDate, toggleZone, zoneName } from "./ui/clock.js";
+import {
+  clockLabel,
+  full as fullDate,
+  toggleZone,
+  zoneName,
+} from "./ui/clock.js";
 import { KIND, KIND_NAMES, KIND_COUNT } from "./parser/acmi.js";
 import { colorOf } from "./palette.js";
 
@@ -89,45 +99,52 @@ const overview = new Overview(els.overview, player);
 
 /** Seconds between this chunk's local clock and the timeline's. */
 function timeBase() {
-  return session && session.kind === "timeline" ? session.index.t0[session.current] : 0;
+  return session && session.kind === "timeline"
+    ? session.index.t0[session.current]
+    : 0;
 }
 
-const objectList = new ObjectList(els.objList, {
-  search: els.objSearch,
-  activeOnly: els.objActive,
-  group: els.objGroup,
-  count: els.objCount,
-}, (i) => {
-  // A departed unit still has a track: jump to the moment it appears so
-  // clicking a past life actually shows you that life. `tFirst` can point back
-  // before this chunk, in which case the seek pulls in an earlier one.
-  if (replay && !replay.isActive(i) && replay.a.count[i] > 0) {
-    const a = replay.a;
-    const first = (a.tFirst ? a.tFirst[i] : a.t0[i]) + timeBase();
-    if (first < timeBase()) {
-      pendingSelectId = a.objId[i];
-      player.seek(first + 1);
-      els.optFollow.checked = true;
-      return;
+const objectList = new ObjectList(
+  els.objList,
+  {
+    search: els.objSearch,
+    activeOnly: els.objActive,
+    group: els.objGroup,
+    count: els.objCount,
+  },
+  (i) => {
+    // A departed unit still has a track: jump to the moment it appears so
+    // clicking a past life actually shows you that life. `tFirst` can point back
+    // before this chunk, in which case the seek pulls in an earlier one.
+    if (replay && !replay.isActive(i) && replay.a.count[i] > 0) {
+      const a = replay.a;
+      const first = (a.tFirst ? a.tFirst[i] : a.t0[i]) + timeBase();
+      if (first < timeBase()) {
+        pendingSelectId = a.objId[i];
+        player.seek(first + 1);
+        els.optFollow.checked = true;
+        return;
+      }
+      player.seek(first);
+      replay.seek(player.time - timeBase()); // make it live now, so centring has a position
     }
-    player.seek(first);
-    replay.seek(player.time - timeBase()); // make it live now, so centring has a position
-  }
-  els.optFollow.checked = true; // picking from the list means "watch this one"
-  select(i);
-  viewer.centerOn(i);
-}, (sortie) => {
-  // A sortie from the manifest index. Pick the unit up by its timeline-wide id
-  // once the chunk covering that moment has arrived.
-  els.optFollow.checked = true;
-  pendingSelectId = sortie.id;
-  // Travel only if it is not already up. Clicking the row for something you are
-  // watching right now should select it, not throw the playhead back to the
-  // moment it spawned - the same rule the per-chunk rows follow.
-  if (player.time >= sortie.t0 && player.time <= sortie.t1) return;
-  player.seek(sortie.t0 + 1);
-  timeline.setWindow(sortie.t0 - 60, sortie.t0 - 60 + timeline.span);
-});
+    els.optFollow.checked = true; // picking from the list means "watch this one"
+    select(i);
+    viewer.centerOn(i);
+  },
+  (sortie) => {
+    // A sortie from the manifest index. Pick the unit up by its timeline-wide id
+    // once the chunk covering that moment has arrived.
+    els.optFollow.checked = true;
+    pendingSelectId = sortie.id;
+    // Travel only if it is not already up. Clicking the row for something you are
+    // watching right now should select it, not throw the playhead back to the
+    // moment it spawned - the same rule the per-chunk rows follow.
+    if (player.time >= sortie.t0 && player.time <= sortie.t1) return;
+    player.seek(sortie.t0 + 1);
+    timeline.setWindow(sortie.t0 - 60, sortie.t0 - 60 + timeline.span);
+  },
+);
 
 // a selection asked for before its chunk was resident
 let pendingSelectId = 0;
@@ -135,9 +152,18 @@ let pendingSelectId = 0;
 // --- layer toggles ----------------------------------------------------------
 
 const LAYER_ORDER = [
-  KIND.PLANE, KIND.HELI, KIND.MISSILE, KIND.BOMB,
-  KIND.SHIP, KIND.VEHICLE, KIND.STATIC, KIND.HUMAN,
-  KIND.SHELL, KIND.FLARE, KIND.CHAFF, KIND.DEBRIS,
+  KIND.PLANE,
+  KIND.HELI,
+  KIND.MISSILE,
+  KIND.BOMB,
+  KIND.SHIP,
+  KIND.VEHICLE,
+  KIND.STATIC,
+  KIND.HUMAN,
+  KIND.SHELL,
+  KIND.FLARE,
+  KIND.CHAFF,
+  KIND.DEBRIS,
 ];
 const LAYER_DEFAULT = new Uint8Array(KIND_COUNT).fill(1);
 LAYER_DEFAULT[KIND.SHELL] = 0;
@@ -182,7 +208,9 @@ function snapshotOf(i) {
     id: a.objId[i],
     hexId: r.hexId(i),
     title: r.pilot(i) || r.name(i) || r.hexId(i),
-    subtitle: r.name(i) ? `${r.name(i)} · ${KIND_NAMES[a.kind[i]]}` : KIND_NAMES[a.kind[i]],
+    subtitle: r.name(i)
+      ? `${r.name(i)} · ${KIND_NAMES[a.kind[i]]}`
+      : KIND_NAMES[a.kind[i]],
     coalition: r.coalition(i),
     country: r.country(i),
     group: r.group(i),
@@ -210,7 +238,9 @@ function select(i) {
 }
 
 // the viewer can drop follow on its own (a pan drag), so mirror it back
-viewer.onFollowChange((on) => { els.optFollow.checked = on; });
+viewer.onFollowChange((on) => {
+  els.optFollow.checked = on;
+});
 
 viewer.onPick((i) => select(i));
 viewer.onPickDouble((i) => {
@@ -255,7 +285,9 @@ function loadFailed(msg) {
 function loadSingle(source) {
   progress("Starting…", 0);
   if (worker) worker.terminate();
-  worker = new Worker(new URL("./parser/worker.js", import.meta.url), { type: "module" });
+  worker = new Worker(new URL("./parser/worker.js", import.meta.url), {
+    type: "module",
+  });
 
   worker.onmessage = (e) => {
     const m = e.data;
@@ -265,14 +297,18 @@ function loadSingle(source) {
         m.phase === "index"
           ? "Indexing tracks…"
           : `${humanBytes(m.read)}${m.totalCompressed ? " of " + humanBytes(m.totalCompressed) : ""} read · ` +
-            `${humanBytes(m.expanded)} decoded · ${m.objects.toLocaleString()} objects`,
+              `${humanBytes(m.expanded)} decoded · ${m.objects.toLocaleString()} objects`,
         frac,
       );
     } else if (m.type === "done") {
       progress("Building scene…", 1);
-      requestAnimationFrame(() => requestAnimationFrame(() => {
-        beginSession(new SingleSession(new Replay(m.meta, m.strings, m.arrays)));
-      }));
+      requestAnimationFrame(() =>
+        requestAnimationFrame(() => {
+          beginSession(
+            new SingleSession(new Replay(m.meta, m.strings, m.arrays)),
+          );
+        }),
+      );
     } else if (m.type === "error") {
       loadFailed(`Could not read the recording:\n${m.message}`);
     }
@@ -291,7 +327,10 @@ async function loadTimelineFrom(url) {
   try {
     const s = await openTimeline(url, (m) => {
       const frac = m.totalCompressed ? m.read / m.totalCompressed : null;
-      progress(`First chunk: ${humanBytes(m.read)} read · ${m.objects.toLocaleString()} objects`, frac);
+      progress(
+        `First chunk: ${humanBytes(m.read)} read · ${m.objects.toLocaleString()} objects`,
+        frac,
+      );
     });
     progress("Building scene…", 1);
     requestAnimationFrame(() => requestAnimationFrame(() => beginSession(s)));
@@ -321,17 +360,28 @@ function beginSession(s) {
   els.overviewWrap.hidden = !isTimeline;
   els.zoomWrap.hidden = !isTimeline;
   // the transport grows by the height of the overview strip
-  document.documentElement.style.setProperty("--bottom-h", isTimeline ? "126px" : "92px");
+  document.documentElement.style.setProperty(
+    "--bottom-h",
+    isTimeline ? "126px" : "92px",
+  );
   objectList.setTimeline(isTimeline ? s.index : null);
 
-  timeline.onWindowChange((t0, t1) => { overview.setWindow(t0, t1); updateZoomLabel(); });
-  overview.onWindowChange((t0, t1) => { timeline.setWindow(t0, t1, true); updateZoomLabel(); });
+  timeline.onWindowChange((t0, t1) => {
+    overview.setWindow(t0, t1);
+    updateZoomLabel();
+  });
+  overview.onWindowChange((t0, t1) => {
+    timeline.setWindow(t0, t1, true);
+    updateZoomLabel();
+  });
   overview.setWindow(timeline.t0, timeline.t1);
   updateZoomLabel();
 
   viewer.setReplay(replay);
   const boxes = els.layers.querySelectorAll("input");
-  LAYER_ORDER.forEach((k, n) => viewer.entities.setKindVisible(k, boxes[n].checked));
+  LAYER_ORDER.forEach((k, n) =>
+    viewer.entities.setKindVisible(k, boxes[n].checked),
+  );
 
   viewer.trails.enabled = els.optTrails.checked;
   viewer.trails.selectedOnly = els.optTrailSel.checked;
@@ -359,7 +409,10 @@ function beginSession(s) {
     const i = want ? replay.indexOfId(want) : -1;
     if (i >= 0) {
       select(i);
-      if (pendingSelectId) { viewer.centerOn(i); pendingSelectId = 0; }
+      if (pendingSelectId) {
+        viewer.centerOn(i);
+        pendingSelectId = 0;
+      }
     } else {
       // The unit is not in this chunk. Keep the selection - the object list and
       // the scrubber band still show it, so the inspector must too, otherwise
@@ -373,7 +426,7 @@ function beginSession(s) {
   });
 
   const m = replay.meta;
-  const title = isTimeline ? s.index.title : (m.title || m.label || "");
+  const title = isTimeline ? s.index.title : m.title || m.label || "";
   els.title.textContent = title;
   document.title = `${title || "ACMI"} — ACMI Viewer`;
   els.stats.textContent = isTimeline
@@ -390,11 +443,12 @@ function beginSession(s) {
 
 function updateZoomLabel() {
   const span = timeline.span;
-  els.zoomVal.textContent = span >= 86400
-    ? `${Math.round(span / 86400)} d`
-    : span >= 3600
-      ? `${Math.round(span / 3600)} h`
-      : `${Math.round(span / 60)} m`;
+  els.zoomVal.textContent =
+    span >= 86400
+      ? `${Math.round(span / 86400)} d`
+      : span >= 3600
+        ? `${Math.round(span / 3600)} h`
+        : `${Math.round(span / 60)} m`;
 }
 
 // --- start screen -----------------------------------------------------------
@@ -417,7 +471,7 @@ const HOSTED_TIMELINES = [
   {
     name: "SPS-Contention-Syria-Modern-E1",
     url: "https://pub-d3faf58a4f4a438d95669bbdb40b4ed9.r2.dev/manifest.json",
-    sub: "6.3 days · 25 recordings · 1825 chunks · streamed from Cloudflare R2",
+    sub: "6.3 days · 25 recordings · 1825 chunks",
   },
 ];
 
@@ -426,16 +480,19 @@ async function listSources() {
     const res = await fetch("api/recordings");
     if (!res.ok) throw new Error(String(res.status));
     const data = await res.json();
-    const recordings = Array.isArray(data) ? data : (data.recordings || []);
-    const timelines = Array.isArray(data) ? [] : (data.timelines || []);
+    const recordings = Array.isArray(data) ? data : data.recordings || [];
+    const timelines = Array.isArray(data) ? [] : data.timelines || [];
 
     els.recordings.hidden = false;
     els.recordings.textContent = "";
     if (!recordings.length) {
-      els.recordings.innerHTML = '<div class="muted">No files in <code>data/</code> — drop one below.</div>';
+      els.recordings.innerHTML =
+        '<div class="muted">No files in <code>data/</code> — drop one below.</div>';
     } else {
       for (const it of recordings) {
-        els.recordings.appendChild(tile(it.name, humanBytes(it.size), () => loadSingle({ url: it.url })));
+        els.recordings.appendChild(
+          tile(it.name, humanBytes(it.size), () => loadSingle({ url: it.url })),
+        );
       }
     }
 
@@ -443,14 +500,16 @@ async function listSources() {
     if (!timelines.length) {
       els.manifests.innerHTML =
         '<div class="muted">No timelines under <code>data/</code> yet — build one in the ' +
-        '“Build a timeline” tab, or point at a URL below.</div>';
+        "“Build a timeline” tab, or point at a URL below.</div>";
     } else {
       for (const t of timelines) {
-        els.manifests.appendChild(tile(
-          t.name,
-          `${humanSpan(t.span)} · ${t.segments} recordings · ${t.chunks} chunks · ${t.pilots} pilots`,
-          () => loadTimelineFrom(t.url),
-        ));
+        els.manifests.appendChild(
+          tile(
+            t.name,
+            `${humanSpan(t.span)} · ${t.segments} recordings · ${t.chunks} chunks · ${t.pilots} pilots`,
+            () => loadTimelineFrom(t.url),
+          ),
+        );
       }
     }
   } catch {
@@ -461,7 +520,9 @@ async function listSources() {
     els.recordings.hidden = true;
     els.manifests.textContent = "";
     for (const t of HOSTED_TIMELINES) {
-      els.manifests.appendChild(tile(t.name, t.sub, () => loadTimelineFrom(t.url)));
+      els.manifests.appendChild(
+        tile(t.name, t.sub, () => loadTimelineFrom(t.url)),
+      );
     }
   }
 }
@@ -469,7 +530,8 @@ listSources();
 
 for (const tab of document.querySelectorAll("#tabs .tab")) {
   tab.addEventListener("click", () => {
-    for (const t of document.querySelectorAll("#tabs .tab")) t.classList.toggle("on", t === tab);
+    for (const t of document.querySelectorAll("#tabs .tab"))
+      t.classList.toggle("on", t === tab);
     for (const p of document.querySelectorAll(".tabpane")) {
       p.classList.toggle("on", p.dataset.pane === tab.dataset.tab);
     }
@@ -482,10 +544,16 @@ els.fileInput.addEventListener("change", () => {
   if (f) loadSingle({ file: f });
 });
 for (const ev of ["dragenter", "dragover"]) {
-  els.dropzone.addEventListener(ev, (e) => { e.preventDefault(); els.dropzone.classList.add("over"); });
+  els.dropzone.addEventListener(ev, (e) => {
+    e.preventDefault();
+    els.dropzone.classList.add("over");
+  });
 }
 for (const ev of ["dragleave", "drop"]) {
-  els.dropzone.addEventListener(ev, (e) => { e.preventDefault(); els.dropzone.classList.remove("over"); });
+  els.dropzone.addEventListener(ev, (e) => {
+    e.preventDefault();
+    els.dropzone.classList.remove("over");
+  });
 }
 els.dropzone.addEventListener("drop", (e) => {
   const f = e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0];
@@ -506,10 +574,16 @@ els.manifestInput.addEventListener("change", () => {
   if (f) openManifestFile(f);
 });
 for (const ev of ["dragenter", "dragover"]) {
-  els.manifestDrop.addEventListener(ev, (e) => { e.preventDefault(); els.manifestDrop.classList.add("over"); });
+  els.manifestDrop.addEventListener(ev, (e) => {
+    e.preventDefault();
+    els.manifestDrop.classList.add("over");
+  });
 }
 for (const ev of ["dragleave", "drop"]) {
-  els.manifestDrop.addEventListener(ev, (e) => { e.preventDefault(); els.manifestDrop.classList.remove("over"); });
+  els.manifestDrop.addEventListener(ev, (e) => {
+    e.preventDefault();
+    els.manifestDrop.classList.remove("over");
+  });
 }
 els.manifestDrop.addEventListener("drop", (e) => {
   const f = e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0];
@@ -527,11 +601,13 @@ async function openManifestFile(file) {
     if (!json.base || !/^https?:/i.test(json.base)) {
       loadFailed(
         "This manifest was dropped in from disk, so its relative chunk paths cannot be resolved.\n" +
-        "Serve the folder and open it by URL, or rebuild it with an absolute base URL.",
+          "Serve the folder and open it by URL, or rebuild it with an absolute base URL.",
       );
       return;
     }
-    const blobUrl = URL.createObjectURL(new Blob([text], { type: "application/json" }));
+    const blobUrl = URL.createObjectURL(
+      new Blob([text], { type: "application/json" }),
+    );
     await loadTimelineFrom(blobUrl);
     URL.revokeObjectURL(blobUrl);
   } catch (e) {
@@ -620,18 +696,38 @@ els.btnBack.addEventListener("click", () => player.step(-10));
 els.btnFwd.addEventListener("click", () => player.step(10));
 els.btnSlower.addEventListener("click", () => player.slower());
 els.btnFaster.addEventListener("click", () => player.faster());
-els.btnZoomIn.addEventListener("click", () => { timeline.zoom(-1, player.time); updateZoomLabel(); });
-els.btnZoomOut.addEventListener("click", () => { timeline.zoom(1, player.time); updateZoomLabel(); });
+els.btnZoomIn.addEventListener("click", () => {
+  timeline.zoom(-1, player.time);
+  updateZoomLabel();
+});
+els.btnZoomOut.addEventListener("click", () => {
+  timeline.zoom(1, player.time);
+  updateZoomLabel();
+});
 
-els.optFollow.addEventListener("change", () => viewer.setFollow(els.optFollow.checked));
-els.optLabels.addEventListener("change", () => { viewer.showLabels = els.optLabels.checked; });
-els.optGrid.addEventListener("change", () => viewer.world && viewer.world.setGridVisible(els.optGrid.checked));
-els.optTrails.addEventListener("change", () => { if (viewer.trails) viewer.trails.enabled = els.optTrails.checked; });
-els.optTrailSel.addEventListener("change", () => { if (viewer.trails) viewer.trails.selectedOnly = els.optTrailSel.checked; });
-els.optCurtain.addEventListener("change", () => { if (viewer.trails) viewer.trails.curtain = els.optCurtain.checked; });
+els.optFollow.addEventListener("change", () =>
+  viewer.setFollow(els.optFollow.checked),
+);
+els.optLabels.addEventListener("change", () => {
+  viewer.showLabels = els.optLabels.checked;
+});
+els.optGrid.addEventListener(
+  "change",
+  () => viewer.world && viewer.world.setGridVisible(els.optGrid.checked),
+);
+els.optTrails.addEventListener("change", () => {
+  if (viewer.trails) viewer.trails.enabled = els.optTrails.checked;
+});
+els.optTrailSel.addEventListener("change", () => {
+  if (viewer.trails) viewer.trails.selectedOnly = els.optTrailSel.checked;
+});
+els.optCurtain.addEventListener("change", () => {
+  if (viewer.trails) viewer.trails.curtain = els.optCurtain.checked;
+});
 els.optTrailLen.addEventListener("input", () => {
   const v = Number(els.optTrailLen.value);
-  els.trailLenVal.textContent = v >= 60 ? `${Math.round(v / 60)} min` : `${v} s`;
+  els.trailLenVal.textContent =
+    v >= 60 ? `${Math.round(v / 60)} min` : `${v} s`;
   if (viewer.trails) viewer.trails.setWindow(v);
 });
 els.btnZoomSel.addEventListener("click", () => viewer.zoomToSelection());
@@ -649,46 +745,83 @@ window.addEventListener("keydown", (e) => {
   if (!els.loader.hidden) return;
   const big = e.shiftKey;
   switch (e.key) {
-    case " ": e.preventDefault(); player.toggle(); break;
-    case "ArrowLeft": player.step(big ? -60 : -5); break;
-    case "ArrowRight": player.step(big ? 60 : 5); break;
-    case ",": player.nudge(-1); break;
-    case ".": player.nudge(1); break;
-    case "-": case "_": player.slower(); break;
-    case "+": case "=": player.faster(); break;
-    case "Home": player.seek(0); break;
-    case "End": player.seek(player.duration); break;
-    case "[": timeline.zoom(1, player.time); updateZoomLabel(); break;
-    case "]": timeline.zoom(-1, player.time); updateZoomLabel(); break;
-    case "Escape": select(-1); break;
-    case "f": case "F":
+    case " ":
+      e.preventDefault();
+      player.toggle();
+      break;
+    case "ArrowLeft":
+      player.step(big ? -60 : -5);
+      break;
+    case "ArrowRight":
+      player.step(big ? 60 : 5);
+      break;
+    case ",":
+      player.nudge(-1);
+      break;
+    case ".":
+      player.nudge(1);
+      break;
+    case "-":
+    case "_":
+      player.slower();
+      break;
+    case "+":
+    case "=":
+      player.faster();
+      break;
+    case "Home":
+      player.seek(0);
+      break;
+    case "End":
+      player.seek(player.duration);
+      break;
+    case "[":
+      timeline.zoom(1, player.time);
+      updateZoomLabel();
+      break;
+    case "]":
+      timeline.zoom(-1, player.time);
+      updateZoomLabel();
+      break;
+    case "Escape":
+      select(-1);
+      break;
+    case "f":
+    case "F":
       els.optFollow.checked = !els.optFollow.checked;
       viewer.setFollow(els.optFollow.checked);
       break;
-    case "l": case "L":
+    case "l":
+    case "L":
       els.optLabels.checked = !els.optLabels.checked;
       viewer.showLabels = els.optLabels.checked;
       break;
-    case "g": case "G":
+    case "g":
+    case "G":
       els.optGrid.checked = !els.optGrid.checked;
       if (viewer.world) viewer.world.setGridVisible(els.optGrid.checked);
       break;
-    case "t": case "T":
+    case "t":
+    case "T":
       els.optTrails.checked = !els.optTrails.checked;
       if (viewer.trails) viewer.trails.enabled = els.optTrails.checked;
       break;
-    case "c": case "C":
+    case "c":
+    case "C":
       els.optCurtain.checked = !els.optCurtain.checked;
       if (viewer.trails) viewer.trails.curtain = els.optCurtain.checked;
       break;
-    case "z": case "Z":
+    case "z":
+    case "Z":
       viewer.zoomToSelection();
       break;
-    case "h": case "H":
+    case "h":
+    case "H":
       els.optFollow.checked = false;
       viewer.frameAll();
       break;
-    default: return;
+    default:
+      return;
   }
 });
 
@@ -835,7 +968,9 @@ function updateHoverTip() {
   const name = replay.name(i);
   const pilot = replay.pilot(i);
   const alt = Math.round(replay.sy[s] * 3.28084);
-  const spd = Math.round(Math.hypot(replay.svx[s], replay.svy[s], replay.svz[s]) * 1.94384);
+  const spd = Math.round(
+    Math.hypot(replay.svx[s], replay.svy[s], replay.svz[s]) * 1.94384,
+  );
 
   // only touch the DOM when something actually changed
   const key = `${i}|${alt}|${spd}`;
@@ -845,22 +980,30 @@ function updateHoverTip() {
     const kind = KIND_NAMES[replay.a.kind[i]];
     tip.sub.textContent = pilot && name ? `${name} · ${kind}` : kind;
     const coalition = replay.coalition(i);
-    tip.num.textContent = `${alt.toLocaleString()} ft   ${spd} kt` + (coalition ? `   ${coalition}` : "");
-    el.style.borderLeftColor = "#" + colorOf(replay.color(i)).toString(16).padStart(6, "0");
+    tip.num.textContent =
+      `${alt.toLocaleString()} ft   ${spd} kt` +
+      (coalition ? `   ${coalition}` : "");
+    el.style.borderLeftColor =
+      "#" + colorOf(replay.color(i)).toString(16).padStart(6, "0");
   }
 
   if (el.hidden) el.hidden = false;
   const pad = 16;
   let x = viewer.pointerX + pad;
   let y = viewer.pointerY + pad;
-  if (x + el.offsetWidth > innerWidth - 8) x = viewer.pointerX - el.offsetWidth - pad;
-  if (y + el.offsetHeight > innerHeight - 8) y = viewer.pointerY - el.offsetHeight - pad;
+  if (x + el.offsetWidth > innerWidth - 8)
+    x = viewer.pointerX - el.offsetWidth - pad;
+  if (y + el.offsetHeight > innerHeight - 8)
+    y = viewer.pointerY - el.offsetHeight - pad;
   el.style.transform = `translate(${Math.round(x)}px, ${Math.round(y)}px)`;
 }
 
 // --- main loop --------------------------------------------------------------
 
-let fpsAcc = 0, fpsN = 0, fpsShown = 0, lastStat = 0;
+let fpsAcc = 0,
+  fpsN = 0,
+  fpsShown = 0,
+  lastStat = 0;
 
 function frame(now) {
   requestAnimationFrame(frame);
@@ -876,7 +1019,10 @@ function frame(now) {
   if (ready) {
     player.stall(false);
     if (!els.buffering.hidden) els.buffering.hidden = true;
-  } else if (session.pendingSeek !== null && session.pendingSeek !== undefined) {
+  } else if (
+    session.pendingSeek !== null &&
+    session.pendingSeek !== undefined
+  ) {
     const to = session.pendingSeek;
     session.pendingSeek = null;
     player.stall(false);
@@ -916,8 +1062,13 @@ function frame(now) {
     const extra = session.stats();
     els.stats.textContent =
       `${replay.activeCount.toLocaleString()} live · ${fpsShown.toFixed(0)} fps · ` +
-      `${(fpsAcc / fpsN).toFixed(1)} ms` + (extra ? ` · ${extra}` : ` · ${replay.meta.objectCount.toLocaleString()} objects`);
-    fpsAcc = 0; fpsN = 0; lastStat = now;
+      `${(fpsAcc / fpsN).toFixed(1)} ms` +
+      (extra
+        ? ` · ${extra}`
+        : ` · ${replay.meta.objectCount.toLocaleString()} objects`);
+    fpsAcc = 0;
+    fpsN = 0;
+    lastStat = now;
     updateTransport();
   }
 }
@@ -943,7 +1094,13 @@ window.acmi = {
   loadSingle,
   loadTimelineFrom,
   select,
-  get session() { return session; },
-  get replay() { return replay; },
-  get player() { return player; },
+  get session() {
+    return session;
+  },
+  get replay() {
+    return replay;
+  },
+  get player() {
+    return player;
+  },
 };

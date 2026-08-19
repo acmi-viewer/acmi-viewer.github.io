@@ -107,6 +107,16 @@ function tnum(v) { return String(Math.round(v * 1000) / 1000); }
 function round3(v) { return Math.round(v * 1000) / 1000; }
 function finite(v) { return v === Infinity || v === -Infinity ? 0 : v; }
 
+/** Is this somewhere a real aircraft could be? Generous, but finite. */
+const MAX_HORIZONTAL = 3_000_000; // m from the map reference
+const MIN_ALT = -6000;            // below the Dead Sea and then some
+const MAX_ALT = 100_000;          // the Karman line; nothing in DCS goes near it
+function plausible(x, y, z) {
+  return x === x && y === y && z === z &&
+    Math.abs(x) < MAX_HORIZONTAL && Math.abs(z) < MAX_HORIZONTAL &&
+    y > MIN_ALT && y < MAX_ALT;
+}
+
 function startsWith(bytes, s) {
   if (bytes.length < s.length) return false;
   for (let i = 0; i < s.length; i++) if (bytes[i] !== s.charCodeAt(i)) return false;
@@ -452,6 +462,11 @@ export class Chunker {
     const x = (lon - this.lon0) * DEG2M * Math.cos(lat * DEG2RAD);
     const z = -(lat - this.lat0) * DEG2M;
     const y = o.alt === o.alt ? o.alt : 0;
+    // Bounds decide where the camera looks, so one malformed field must not be
+    // allowed to define the world. A recording in the wild produced an altitude
+    // of 4e27 metres; taken at face value it drags the framing off the map.
+    // The sample itself is still recorded - this only governs the extent.
+    if (!plausible(x, y, z)) return;
     if (x < this.minX) this.minX = x;
     if (x > this.maxX) this.maxX = x;
     if (z < this.minZ) this.minZ = z;

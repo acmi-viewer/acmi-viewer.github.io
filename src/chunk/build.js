@@ -172,7 +172,17 @@ export async function addRecording(opts) {
   }
 
   // --- merge ---------------------------------------------------------------
-  const b = res.bounds;
+  // The chunker measures in raw projected metres, because the origin is not
+  // known until the first recording's extent is. Everything downstream renders
+  // in scene space - recentred on that origin - so convert here, once, and let
+  // the manifest speak a single frame of reference.
+  const ox = manifest.world.originX;
+  const oz = manifest.world.originZ;
+  const b = {
+    minX: res.bounds.minX - ox, maxX: res.bounds.maxX - ox,
+    minZ: res.bounds.minZ - oz, maxZ: res.bounds.maxZ - oz,
+    minY: res.bounds.minY, maxY: res.bounds.maxY,
+  };
   manifest.bounds = manifest.bounds
     ? {
       minX: Math.min(manifest.bounds.minX, b.minX), maxX: Math.max(manifest.bounds.maxX, b.maxX),
