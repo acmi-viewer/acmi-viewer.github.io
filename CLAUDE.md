@@ -59,8 +59,11 @@ console and automated checks.
 - **Server mode** (`deno task serve`): lists `data/` recordings and any timeline
   manifests found under it.
 - **Static mode**: recordings pane is upload/drop-only (the listing div is hidden);
-  the timeline tab shows the hard-coded `HOSTED_TIMELINES` entries instead. Keep both
-  paths working when touching the loader.
+  the timeline tab fetches `HOSTED_BASE/timelines.json` — a plain array of prefix
+  names, oldest first, each holding a `manifest.json` — and offers one tile per
+  entry, newest week first. Nothing about the bucket's contents is compiled in, so
+  publishing a new week needs no redeploy. Keep both paths working when touching
+  the loader.
 
 Deployment: GitHub Pages straight from the branch (no build step; `.nojekyll` present;
 `data/` is gitignored so it never deploys). Timeline data is hosted on Cloudflare R2,

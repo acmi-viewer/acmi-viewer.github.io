@@ -469,16 +469,68 @@ function tile(label, sub, onClick) {
 }
 
 /**
- * Timelines offered on the static build, where there is no server to list
- * `data/`. The chunks stream from wherever the manifest lives.
+ * Where the static build looks for timelines, there being no server to list
+ * `data/`. `timelines.json` at the root is the index: a plain array of prefix
+ * names, oldest week first, each holding a `manifest.json` and its chunks. It
+ * is written by whatever publishes to the bucket, so new weeks appear here
+ * without the viewer being redeployed.
  */
-const HOSTED_TIMELINES = [
-  {
-    name: "SPS-Contention-Syria-Modern-E1",
-    url: "https://pub-d3faf58a4f4a438d95669bbdb40b4ed9.r2.dev/manifest.json",
-    sub: "6.3 days · 25 recordings · 1825 chunks",
-  },
-];
+const HOSTED_BASE = "https://pub-d3faf58a4f4a438d95669bbdb40b4ed9.r2.dev";
+
+/** A published timeline is named `<map>-<the Monday it starts>`. */
+const HOSTED_WEEK = /-(\d{4})-(\d{2})-(\d{2})$/;
+
+function hostedLabel(name) {
+  const m = HOSTED_WEEK.exec(name);
+  return m ? name.slice(0, m.index) : name;
+}
+
+/** The week a timeline covers, read off its name rather than its manifest. */
+function hostedSub(name) {
+  const m = HOSTED_WEEK.exec(name);
+  if (!m) return "";
+  const from = new Date(Date.UTC(+m[1], +m[2] - 1, +m[3]));
+  const to = new Date(from.getTime() + 6 * 86400000);
+  const on = (d, opts) =>
+    d.toLocaleDateString(undefined, { timeZone: "UTC", ...opts });
+  // "17–23 Aug 2026", or "31 Aug – 6 Sep 2026" across a month boundary
+  return from.getUTCMonth() === to.getUTCMonth()
+    ? `${on(from, { day: "numeric" })}–${on(to, { day: "numeric", month: "short", year: "numeric" })}`
+    : `${on(from, { day: "numeric", month: "short" })} – ${on(to, { day: "numeric", month: "short", year: "numeric" })}`;
+}
+
+/** Offer whatever the bucket currently holds, newest week first. */
+async function listHosted() {
+  els.manifests.innerHTML = '<div class="muted">Looking for timelines…</div>';
+  let names;
+  try {
+    // no-store: the index changes whenever a week is published or retired, and
+    // a cached one would offer a timeline that has since been deleted.
+    const res = await fetch(`${HOSTED_BASE}/timelines.json`, { cache: "no-store" });
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    names = await res.json();
+    if (!Array.isArray(names)) throw new Error("not a list of timelines");
+  } catch (e) {
+    els.manifests.innerHTML =
+      '<div class="muted">Could not reach the hosted timelines ' +
+      `(${(e && e.message) || e}) — open one by URL below, or drop a file in.</div>`;
+    return;
+  }
+
+  els.manifests.textContent = "";
+  if (!names.length) {
+    els.manifests.innerHTML =
+      '<div class="muted">Nothing published at the moment.</div>';
+    return;
+  }
+  // The index runs oldest first; the most recent week is the one people want.
+  for (const name of [...names].reverse()) {
+    els.manifests.appendChild(
+      tile(hostedLabel(name), hostedSub(name), () =>
+        loadTimelineFrom(`${HOSTED_BASE}/${name}/manifest.json`)),
+    );
+  }
+}
 
 async function listSources() {
   try {
@@ -520,15 +572,10 @@ async function listSources() {
   } catch {
     // No local server, so nothing on disk can be listed: this is the static
     // build (GitHub Pages). Recordings are upload-only, and the timeline tab
-    // offers the hosted demos instead of a data/ scan.
+    // offers what the bucket holds instead of a data/ scan.
     els.recordings.textContent = "";
     els.recordings.hidden = true;
-    els.manifests.textContent = "";
-    for (const t of HOSTED_TIMELINES) {
-      els.manifests.appendChild(
-        tile(t.name, t.sub, () => loadTimelineFrom(t.url)),
-      );
-    }
+    await listHosted();
   }
 }
 listSources();

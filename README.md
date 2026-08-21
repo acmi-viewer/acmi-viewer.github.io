@@ -14,7 +14,7 @@ https://github.com/user-attachments/assets/7bdefa79-1dca-4f7a-a1b3-48a591dd2a11
 
 ## Timelines
 
-A timeline consists of a json manifest and chunked `.acmi` files. The manifest is a single json file that contains list of recording chunks as well as an index of pilots from the whole timeline. The manifest and the chunks can be served from any web server, or when running locally, from the local file system. The default location for local manifests is `data/timeline/<name>/manifest.json`, see below.
+A timeline consists of a manifest and chunked `.acmi` files. The manifest is a single json file that contains list of references to the recording chunks as well as an index of pilots from the whole timeline. The manifest and the chunks can be fetched from any web server, or when running locally, from the local file system. The default location for local manifests is `data/timeline/<name>/manifest.json`, see below.
 
 ### Creating timelines
 
