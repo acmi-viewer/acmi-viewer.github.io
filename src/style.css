@@ -61,6 +61,30 @@ html, body {
   text-shadow: 0 0 6px rgba(255, 255, 255, 0.5), 0 1px 3px #000;
 }
 
+/* Relative geometry: the readout that sits on the green tie-line. */
+.rel-label {
+  position: absolute;
+  top: 0;
+  left: 0;
+  padding: 3px 7px 4px;
+  font: 10.5px/1.35 "SFMono-Regular", ui-monospace, Menlo, Consolas, monospace;
+  letter-spacing: 0.02em;
+  white-space: pre;
+  text-align: center;
+  color: #b8f7d0;
+  background: rgba(5, 20, 12, 0.78);
+  border: 1px solid rgba(60, 224, 127, 0.35);
+  border-radius: 5px;
+  text-shadow: 0 1px 2px #000;
+  will-change: transform;
+}
+.rel-label.pinned {
+  color: #ddffe9;
+  background: rgba(6, 26, 15, 0.92);
+  border-color: rgba(60, 224, 127, 0.85);
+  box-shadow: 0 0 12px rgba(60, 224, 127, 0.15);
+}
+
 .hover-tip {
   position: fixed;
   top: 0;

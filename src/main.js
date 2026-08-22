@@ -151,6 +151,11 @@ const objectList = new ObjectList(
 
 // a selection asked for before its chunk was resident
 let pendingSelectId = 0;
+// a comparison a link asked for, applied once the selection above has landed;
+// it remembers which selection it belongs to so it cannot attach to a unit the
+// user picked by hand while the linked one was still loading
+let pendingRelateId = 0;
+let pendingRelateSelId = 0;
 
 // --- layer toggles ----------------------------------------------------------
 
@@ -225,7 +230,14 @@ function snapshotOf(i) {
 }
 
 function select(i) {
-  selectedId = i >= 0 && replay ? replay.a.objId[i] : 0;
+  const id = i >= 0 && replay ? replay.a.objId[i] : 0;
+  // Watching someone else - or nobody - ends the comparison. Re-selecting the
+  // same unit does not: that is what a chunk boundary looks like from here.
+  if (id !== selectedId) {
+    setRelated(-1);
+    if (id !== pendingRelateSelId) pendingRelateId = 0;
+  }
+  selectedId = id;
   selectedSnapshot = i >= 0 && replay ? snapshotOf(i) : null;
   viewer.select(i);
   inspector.select(i);
@@ -239,6 +251,41 @@ function select(i) {
     viewer.setFollow(true);
   }
 }
+
+// --- relative geometry -------------------------------------------------------
+
+/** The unit pinned against the selection, by timeline-wide id. 0 = none. */
+let relatedId = 0;
+
+function setRelated(i) {
+  relatedId = i >= 0 && replay ? replay.a.objId[i] : 0;
+  viewer.setRelated(i);
+}
+
+/**
+ * Shift-click pins the closure readout to a unit and leaves everything else
+ * alone: the selection, the camera and the follow lock all stay put. Clicking
+ * empty space, the pinned unit again, or the unit already being watched drops
+ * the pin; Escape and picking someone else drop it through select().
+ */
+viewer.onRelate((hit) => {
+  if (!replay || viewer.selected < 0) return;
+  if (hit === viewer.selected) return;
+  setRelated(hit < 0 || hit === viewer.related ? -1 : hit);
+});
+
+/**
+ * Shift-clicking a row in the object list is the same gesture by other means,
+ * with the same limits: only a unit present right now can be compared, so a
+ * departed row or a sortie outside the loaded chunk is ignored rather than
+ * being turned into a seek the way a plain click would.
+ */
+objectList.onRelate = (info) => {
+  if (!replay || viewer.selected < 0) return;
+  const i = info.index !== undefined ? info.index : replay.indexOfId(info.id);
+  if (i < 0 || i === viewer.selected || !replay.isActive(i)) return;
+  setRelated(i === viewer.related ? -1 : i);
+};
 
 // the viewer can drop follow on its own (a pan drag), so mirror it back
 viewer.onFollowChange((on) => {
@@ -350,7 +397,9 @@ function beginSession(s) {
   session = s;
   replay = s.replay;
   selectedId = 0;
+  relatedId = 0;
   pendingSelectId = 0;
+  pendingRelateId = 0;
 
   player = new Player(s.duration);
   player.onChange(updateTransport);
@@ -427,6 +476,9 @@ function beginSession(s) {
       inspector.showGone(selectedSnapshot);
       objectList.setSelected(-1, selectedId);
     }
+    // the comparison rides across the seam on its id too, and simply has
+    // nothing to draw in a chunk the other unit does not appear in
+    viewer.setRelated(relatedId ? replay.indexOfId(relatedId) : -1);
     refreshHighlight();
   });
 
@@ -679,6 +731,7 @@ installBuilder({ humanBytes, humanSpan, onBuilt: () => listSources() });
 
 let hashT = -1;
 let hashSel = -1;
+let hashRel = -1;
 let hashAt = 0;
 
 /** Escape only what would break the hash parse - a readable link is the point. */
@@ -694,6 +747,7 @@ function setShareSource(kind, url) {
   shareSource = url && !/^blob:/i.test(url) ? { kind, url } : null;
   hashT = -1;
   hashSel = -1;
+  hashRel = -1;
   if (!shareSource && location.hash) {
     history.replaceState(null, "", location.pathname + location.search);
   }
@@ -710,23 +764,29 @@ function syncHash(now) {
   hashAt = now;
   const t = Math.round(player.time);
   const sel = selectedId || 0;
-  if (t === hashT && sel === hashSel) return;
+  const rel = sel ? relatedId || 0 : 0; // a pin only means anything with its selection
+  if (t === hashT && sel === hashSel && rel === hashRel) return;
   hashT = t;
   hashSel = sel;
+  hashRel = rel;
   history.replaceState(
     null,
     "",
     `#${shareSource.kind}=${encHash(shareSource.url)}&t=${t}` +
-      (sel ? `&sel=${sel}` : ""),
+      (sel ? `&sel=${sel}` : "") +
+      (rel ? `&rel=${rel}` : ""),
   );
 }
 
-/** Land on the moment, and the unit, a link asked for. */
-function applyDeepLink(t, sel) {
+/** Land on the moment, the unit, and the comparison a link asked for. */
+function applyDeepLink(t, sel, rel) {
   if (Number.isFinite(sel) && sel > 0) {
     // arriving on a link to a unit means you came to watch that unit
     els.optFollow.checked = true;
     pendingSelectId = sel;
+    // the pin waits for that selection to land, then attaches to it
+    pendingRelateId = Number.isFinite(rel) && rel > 0 ? rel : 0;
+    pendingRelateSelId = pendingRelateId ? sel : 0;
   }
   if (Number.isFinite(t) && t > 0) player.seek(t);
 }
@@ -750,18 +810,19 @@ function openFromHash() {
   if (!url) return false;
   const at = Number(h.get("t"));
   const sel = Number(h.get("sel"));
+  const rel = Number(h.get("rel"));
 
   // Already showing this source: someone edited the moment in the bar, or
   // followed a link into the recording they are watching anyway. Move the
   // playhead rather than tearing the session down and fetching it all again.
   if (session && shareSource && shareSource.url === url) {
-    applyDeepLink(at, sel);
+    applyDeepLink(at, sel, rel);
     return true;
   }
   const prev = session;
   if (h.get("timeline")) loadTimelineFrom(url);
   else loadSingle({ url });
-  afterSession(prev, () => applyDeepLink(at, sel));
+  afterSession(prev, () => applyDeepLink(at, sel, rel));
   return true;
 }
 openFromHash();
@@ -1159,6 +1220,17 @@ function frame(now) {
       viewer.centerOn(i);
       viewer.setFollow(els.optFollow.checked);
       pendingSelectId = 0;
+    }
+  }
+
+  // A deep-linked comparison: it can only attach once the selection it belongs
+  // to has landed, and only while the other unit is actually up. select() on a
+  // new unit clears the live pin, so this waits its turn behind pendingSelectId.
+  if (pendingRelateId && replay && selectedId === pendingRelateSelId) {
+    const i = replay.indexOfId(pendingRelateId);
+    if (i >= 0 && replay.isActive(i) && i !== viewer.selected) {
+      setRelated(i);
+      pendingRelateId = 0;
     }
   }
 

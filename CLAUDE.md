@@ -152,6 +152,15 @@ running in a worker and writing into a user-picked folder.
 - Scrubbing into dead air between recordings steps over it in the direction of
   travel. Dragging the overview box only moves the window; the playhead follows once,
   on release — seeking live would fetch every chunk the cursor swept over.
+- **Shift belongs to the readout, not the camera.** With a unit selected,
+  holding shift and hovering another draws a green tie-line carrying slant
+  range, closure (Vc, positive when converging), height split and time to the
+  merge; shift-clicking one - in the view or on a present unit's row in the
+  object list - pins that readout up. Shift-click is intercepted in the capture phase on
+  `window`, ahead of OrbitControls' own canvas listener, so it never selects,
+  never moves the camera and never breaks a follow lock. The pin survives chunk
+  boundaries by object id, rides in the URL hash (`&rel=`) next to `&sel=`, and
+  clears on empty sky, a second shift-click, or any change of selection.
 - Weapons are trailed but never get an altitude curtain (dozens of ribbons swallow
   the picture) — unless explicitly selected.
 - **Two clocks:** `ReferenceTime` is the mission clock (in DCS usually a fictional

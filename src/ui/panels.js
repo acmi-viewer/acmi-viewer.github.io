@@ -27,6 +27,7 @@ export class ObjectList {
     this.countEl = count;
     this.onSelect = onSelect;
     this.onSelectSortie = onSelectSortie || null;
+    this.onRelate = null; // shift-click: pin a row against the selection
     this.hoverListeners = [];
     this.hoveredEl = null;
     // the manifest's sortie index, when there is one; the roster is read from
@@ -54,6 +55,18 @@ export class ObjectList {
     host.addEventListener("click", (e) => {
       const row = e.target.closest(".obj-row");
       if (!row) return;
+      // Shift-click compares, exactly like in the 3D view: it never selects
+      // and never moves the playhead, so a row that cannot be resolved to a
+      // live unit right now simply does nothing.
+      if (e.shiftKey && this.onRelate) {
+        if (this.sorties && row.dataset.s !== undefined) {
+          const s = this.sorties[Number(row.dataset.s)];
+          if (s) this.onRelate({ id: s.id });
+        } else if (row.dataset.pin !== "1") {
+          this.onRelate({ index: Number(row.dataset.i) });
+        }
+        return;
+      }
       if (row.dataset.pin === "1" && this.snapshot) {
         if (this.onSelectSortie) this.onSelectSortie(this.snapshot);
         return;
